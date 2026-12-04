@@ -11,3 +11,9 @@ vh/
 vl/
 __pycache__/
 *.pyc
+imgui/
+
+buildout/
+AIO Results/
+src/cube_phong.frag.inc
+src/embed_cube.*.inc
