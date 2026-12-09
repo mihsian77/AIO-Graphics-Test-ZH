@@ -1725,8 +1725,12 @@ static void draw_sparkline(ImDrawList *dl, ImVec2 p, ImVec2 size, const float *r
         if (vals[i] > mx) mx = vals[i];
     }
     mx *= 1.15f;
-    dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), IM_COL32(6, 10, 14, 128), 6.0f);
-    dl->AddRect(p, ImVec2(p.x + size.x, p.y + size.y), IM_COL32(255, 255, 255, 18), 6.0f, 0, 1.0f);
+    // Plate follows the theme: a fixed dark chip stayed a dark block on the light
+    // instrument surface (the rest of the HUD is PAL.scrText/scrMuted).
+    dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y),
+                      g_dark ? IM_COL32(6, 10, 14, 128) : IM_COL32(255, 255, 255, 150), 6.0f);
+    dl->AddRect(p, ImVec2(p.x + size.x, p.y + size.y),
+                g_dark ? IM_COL32(255, 255, 255, 18) : IM_COL32(0, 0, 0, 22), 6.0f, 0, 1.0f);
     // mid grid line
     dl->AddLine(ImVec2(p.x, p.y + size.y * 0.5f), ImVec2(p.x + size.x, p.y + size.y * 0.5f),
                 IM_COL32(127, 240, 228, 30), 1.0f);
