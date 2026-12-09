@@ -522,9 +522,11 @@ static LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 POINT pt = { (SHORT)LOWORD(lp), (SHORT)HIWORD(lp) };
                 ScreenToClient(hwnd, &pt);
                 RECT rc; GetClientRect(hwnd, &rc);
-                // Title bar strip: top 56px (generous for touch + 1.5x font scale).
-                // Skip rightmost ~160px (window buttons).
-                if (pt.y >= 0 && pt.y < 56 && pt.x < rc.right - 160)
+                // Title bar strip: exactly TITLE_H (34px). The old 56px strip was
+                // "generous for touch", but it also covered the top half of the
+                // toolbar chips (列表/网格, 显示/垂直同步, 主题/深色): clicks there
+                // became HTCAPTION and dragged the window instead of toggling.
+                if (pt.y >= 0 && pt.y < 34 && pt.x < rc.right - 160)
                     return HTCAPTION;
             }
             return hit;
