@@ -487,13 +487,13 @@ const char *primaries_text(char *buf, size_t cap, ImU32 *col) {
             if (prim_dev(d, kPrimP3) <= 0.01f) hint = "Display P3";
             else if (prim_dev(d, kPrim709) <= 0.01f) hint = "BT.709";
             else if (prim_dev(d, kPrim2020) <= 0.01f) hint = "BT.2020";
-            if (hint) snprintf(buf, cap, "your screen's colours (from the layer's description), close to %s", hint);
-            else snprintf(buf, cap, "your screen's colours (from the layer's description)");
+            if (hint) snprintf(buf, cap, "屏幕色彩（来自图层描述），接近 %s", hint);
+            else snprintf(buf, cap, "屏幕色彩（来自图层描述）");
             if (col) *col = C_GOOD;
             break;
         }
         default:
-            snprintf(buf, cap, "none reported");
+            snprintf(buf, cap, "未报告");
             if (col) *col = C_WARN;
             break;
     }
@@ -522,7 +522,7 @@ const char *verdict_text(char *buf, size_t cap, ImU32 *col) {
             if (col) *col = C_WARN;
             break;
         default:
-            snprintf(buf, cap, "IDXGIOutput6::GetDesc1 is unavailable: the screen description cannot be checked");
+            snprintf(buf, cap, "IDXGIOutput6::GetDesc1 不可用：无法读取屏幕描述");
             if (col) *col = C_BAD;
             break;
     }

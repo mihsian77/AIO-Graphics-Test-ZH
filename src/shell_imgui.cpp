@@ -2920,9 +2920,9 @@ static void draw_disk_pane(ImVec2 o, float w, float h) {
         // sub line
         char sub[48];
         if (haveIops) snprintf(sub, sizeof(sub), "%.0f IOPS", iopsv);
-        else if (live) snprintf(sub, sizeof(sub), "measuring...");
+        else if (live) snprintf(sub, sizeof(sub), "测量中...");
         else if (showval || have) snprintf(sub, sizeof(sub), "%s", subs[i]);
-        else snprintf(sub, sizeof(sub), "%s", running ? "pending" : subs[i]);
+        else snprintf(sub, sizeof(sub), "%s", running ? "待运行" : subs[i]);
         text_at(dl, g_mono_sm, 10.0f, ImVec2(tx + 14.0f, tyy + tileH - 26.0f), PAL.scrMuted, sub);
         // per-tile phase progress bar (bottom)
         if (running) {
@@ -2965,10 +2965,10 @@ static void launch_cursor_test() {
     if (CreateProcessA(nullptr, cmd, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
-        snprintf(g_cursor_msg, sizeof(g_cursor_msg), "Opened. Esc in the cursor test window closes it.");
+        snprintf(g_cursor_msg, sizeof(g_cursor_msg), "已打开。在光标测试窗口按 Esc 关闭。");
         aio_diag_log("cursor test: started --cursortest");
     } else {
-        snprintf(g_cursor_msg, sizeof(g_cursor_msg), "Could not start it (error %lu).", GetLastError());
+        snprintf(g_cursor_msg, sizeof(g_cursor_msg), "启动失败（错误码 %lu）。", GetLastError());
     }
 }
 
@@ -2978,12 +2978,12 @@ static void draw_cursor_pane(ImVec2 o, float w, float h) {
     ImDrawList *dl = ImGui::GetWindowDrawList();
     ImVec2 base = ImGui::GetCursorScreenPos();
     float x0 = base.x + 20.0f, y0 = base.y + 14.0f;
-    dp_header(dl, ImVec2(x0, y0), "Cursor test");
-    if (screen_button("##curopen", ImVec2(x0, y0 + 22.0f), ImVec2(150, 26), "Open Cursor Test", true))
+    dp_header(dl, ImVec2(x0, y0), "光标测试");
+    if (screen_button("##curopen", ImVec2(x0, y0 + 22.0f), ImVec2(150, 26), "打开光标测试", true))
         launch_cursor_test();
     text_at(dl, g_mono_sm, 11.0f, ImVec2(x0, y0 + 62.0f), PAL.scrMuted,
-            "Colour cursors, in a window of its own: hover each tile.");
-    text_at(dl, g_mono_sm, 11.0f, ImVec2(x0, y0 + 80.0f), PAL.scrMuted, "Command line: --cursortest");
+            "彩色光标，独立窗口：把鼠标移到每个格子上。");
+    text_at(dl, g_mono_sm, 11.0f, ImVec2(x0, y0 + 80.0f), PAL.scrMuted, "命令行：--cursortest");
     if (g_cursor_msg[0]) text_at(dl, g_mono_sm, 11.0f, ImVec2(x0, y0 + 104.0f), PAL.scrText, g_cursor_msg);
     ImGui::Dummy(ImVec2(w - 40.0f, 130.0f));
     ImGui::EndChild();
@@ -3114,7 +3114,7 @@ static void draw_viewport(ImDrawList *dl, ImVec2 o, float w, float h, float fps,
     // create a device (no ICD / DLL set), show an inline notice - never a pop-out.
     if (g_embed_active && !g_embed_ok) {
         char line1[80];
-        snprintf(line1, sizeof(line1), "%s is unavailable in this container", g_sel->api);
+        snprintf(line1, sizeof(line1), "%s 在当前容器中不可用", g_sel->api);
         float tw = text_w(g_ui_big, 22.0f, line1);
         text_at(dl, g_ui_big, 22.0f, ImVec2(o.x + (w - tw) * 0.5f, o.y + h * 0.5f - 30.0f),
                 PAL.text, line1);  // theme-aware (empty backdrop follows theme)
@@ -3206,7 +3206,7 @@ static void draw_viewport(ImDrawList *dl, ImVec2 o, float w, float h, float fps,
         gpu_v = g_vkinfo.device;
         gpu_software = (g_vkinfo.software != 0);
     } else if (gpu_done) {
-        gpu_v = "Unknown GPU";
+        gpu_v = "未知 GPU";
     } else if (gpu_timed_out) {
         // Fall back to GL renderer if the WGL query finished (it runs in the same
         // background thread, after the Vulkan query — but if Vulkan wedged, GL may
