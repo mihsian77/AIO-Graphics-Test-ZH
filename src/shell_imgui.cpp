@@ -683,7 +683,7 @@ static void apply_theme(bool dark) {
     s.Colors[ImGuiCol_WindowBg] = V(dark ? 0x0f151c : 0xffffff);
     s.Colors[ImGuiCol_ChildBg] = ImVec4(0, 0, 0, 0);
     s.Colors[ImGuiCol_Text] = V(dark ? 0xe3ebf3 : 0x141b23);
-    s.Colors[ImGuiCol_TextDisabled] = V(dark ? 0x5f6c7c : 0x8592a0);
+    s.Colors[ImGuiCol_TextDisabled] = V(dark ? 0x8a97a6 : 0x5b6775);
     s.Colors[ImGuiCol_Border] = V(dark ? 0x212c38 : 0xd6dce3);
     s.Colors[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0);
     s.Colors[ImGuiCol_ScrollbarGrab] = V(dark ? 0x2c3b4b : 0xc3ccd6);
@@ -2319,7 +2319,7 @@ static bool screen_checkbox(const char *id, ImVec2 pos, float sz, unsigned char 
 
 // Datapane section header (mockup .dp-h: uppercase, letter-spaced, muted).
 static void dp_header(ImDrawList *dl, ImVec2 p, const char *s) {
-    caps_at(dl, g_mono_sm, 11.0f, p, PAL.scrMuted, s, 1.0f);
+    caps_at(dl, g_mono_sm, 11.0f, p, PAL.scrMuted, s, 0.6f);
 }
 
 // Shrink to fit down to 9.5pt (CJK gets mushy below that), then ellipsise.
@@ -3296,7 +3296,7 @@ static void draw_viewport(ImDrawList *dl, ImVec2 o, float w, float h, float fps,
         // still wide enough to run under the version watermark.
         size_t L = strlen(cpu_name);
         if (L > 18) {
-            snprintf(cpu_buf, sizeof(cpu_buf), "%.15s…(%d核)", cpu_name, g_cpuinfo.cores);
+            snprintf(cpu_buf, sizeof(cpu_buf), "%.15s… (%d核)", cpu_name, g_cpuinfo.cores);
         } else {
             snprintf(cpu_buf, sizeof(cpu_buf), "%s (%d核)", cpu_name, g_cpuinfo.cores);
         }
