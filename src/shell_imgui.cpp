@@ -2294,7 +2294,7 @@ static bool screen_checkbox(const char *id, ImVec2 pos, float sz, unsigned char 
 
 // Datapane section header (mockup .dp-h: uppercase, letter-spaced, muted).
 static void dp_header(ImDrawList *dl, ImVec2 p, const char *s) {
-    caps_at(dl, g_mono_sm, 11.0f, p, PAL.scrMuted, s, 2.0f);
+    caps_at(dl, g_mono_sm, 11.0f, p, PAL.scrMuted, s, 1.0f);
 }
 
 // Shrink to fit down to 9.5pt (CJK gets mushy below that), then ellipsise.
@@ -3188,7 +3188,7 @@ static void draw_viewport(ImDrawList *dl, ImVec2 o, float w, float h, float fps,
     // frames, matching the emulator's Fusion HUD). The GPU-draw cost is a small
     // SECONDARY stat only, never the big number.
     ImVec2 slp(o.x + 14.0f, hp.y + pillH + 10.0f);
-    caps_at(dl, g_mono, 9.5f, slp, PAL.scrMuted, "帧时间", 2.0f);
+    caps_at(dl, g_mono, 10.0f, slp, PAL.muted, "帧时间", 1.2f);
     ImVec2 spk(o.x + 14.0f, slp.y + 15.0f);
     draw_sparkline(dl, spk, ImVec2(200.0f, 34.0f), g_fps.ring, FpsCounter::RING_CAP, g_fps.head);
     float cur = fps > 0.0f ? 1000.0f / fps : 0.0f;
@@ -3303,7 +3303,7 @@ static void draw_viewport(ImDrawList *dl, ImVec2 o, float w, float h, float fps,
     {
         float need = 0.0f;
         for (int i = 0; i < 5; ++i) {
-            kwPre[i] = caps_at(dl, g_mono, 9.0f, ImVec2(-9999, -9999), PAL.scrMuted, cells[i].k, 1.5f);
+            kwPre[i] = caps_at(dl, g_mono, 10.0f, ImVec2(-9999, -9999), PAL.muted, cells[i].k, 1.2f);
             float vw = text_w(g_mono, 12.0f, cells[i].v);
             need += (kwPre[i] > vw ? kwPre[i] : vw) + 22.0f;
         }
@@ -3318,7 +3318,7 @@ static void draw_viewport(ImDrawList *dl, ImVec2 o, float w, float h, float fps,
         float kw = kwPre[i];
         float avail = stripR - cx;
         if (avail < kw + 44.0f) break;
-        caps_at(dl, g_mono, 9.0f, ImVec2(cx, cellY), PAL.scrMuted, cells[i].k, 1.5f);
+        caps_at(dl, g_mono, 10.0f, ImVec2(cx, cellY), PAL.muted, cells[i].k, 1.2f);
         ImU32 vc;
         if (cells[i].path) vc = PAL.accentInk;
         else if (i == 3 && gpu_software) vc = PAL.bad;  // red for llvmpipe
@@ -3343,12 +3343,12 @@ static void draw_viewport(ImDrawList *dl, ImVec2 o, float w, float h, float fps,
             v = vbuf;
             vw = text_w(g_mono, 12.0f, v);
         }
-        text_at(dl, g_mono, 12.0f, ImVec2(cx, cellY + 13.0f), vc, v);
+        text_at(dl, g_mono, 12.0f, ImVec2(cx, cellY + 14.0f), vc, v);
         float cw = (kw > vw ? kw : vw);
         cx += cw + 22.0f;
         if (i < 4) {
-            dl->AddLine(ImVec2(cx - 11.0f, cellY - 2.0f), ImVec2(cx - 11.0f, cellY + 27.0f),
-                        IM_COL32(255, 255, 255, 16), 1.0f);
+            dl->AddLine(ImVec2(cx - 11.0f, cellY - 2.0f), ImVec2(cx - 11.0f, cellY + 28.0f),
+                        IM_COL32(255, 255, 255, 26), 1.0f);
         }
     }
     dl->PopClipRect();
@@ -3376,11 +3376,19 @@ static void menu_row(const Test *t, const char *group, float w) {
     ImVec2 np(p.x + 27.0f, cy - 7.0f);
     float fpsRight = mx.x - 10.0f;
     if (t->fps) {
-        char fb[16];
-        snprintf(fb, sizeof(fb), "参考 %d fps", t->fps);
-        float fw = text_w(g_mono, 10.5f, fb);
-        fpsRight = mx.x - fw - 10.0f;
-        text_at(dl, g_mono, 10.5f, ImVec2(mx.x - fw - 10.0f, cy - 5.5f), PAL.muted, fb);
+        char nb[16];
+        snprintf(nb, sizeof(nb), "%d", t->fps);
+        const char *pre = "参考";
+        const char *unit = "fps";
+        float pw = text_w(g_mono, 10.0f, pre), nw = text_w(g_mono, 11.5f, nb),
+              uw = text_w(g_mono, 10.0f, unit);
+        float gap = 4.0f;
+        float right = mx.x - 10.0f;
+        float start = right - (pw + gap + nw + gap + uw);
+        text_at(dl, g_mono, 10.0f, ImVec2(start, cy - 5.0f), PAL.muted, pre);
+        text_at(dl, g_mono, 11.5f, ImVec2(start + pw + gap, cy - 6.0f), PAL.scrText, nb);
+        text_at(dl, g_mono, 10.0f, ImVec2(start + pw + gap + nw + gap, cy - 5.0f), PAL.faint, unit);
+        fpsRight = start - 6.0f;
     }
     // Reserve the fps column before drawing the name; long names ("原子操作（GPU Atomics）")
     // otherwise run under "参考 ... fps".
@@ -3435,7 +3443,7 @@ static void draw_menu(ImDrawList *dl, ImVec2 o, float w, float h) {
     float headH = 84.0f;
     bold_at(dl, g_ui, 13.0f, ImVec2(o.x + 15.0f, o.y + 12.0f), PAL.text, "测试");
     char sub[64];
-    snprintf(sub, sizeof(sub), "%d 项测试  -  %s", total_tests(),
+    snprintf(sub, sizeof(sub), "%d 项测试  ·  %s", total_tests(),
              g_view_mode == 0 ? "分组列表" : "网格视图");
     text_at(dl, g_mono, 11.0f, ImVec2(o.x + 15.0f, o.y + 30.0f), PAL.muted, sub);
     // search box (filters by test name or API, case-insensitive)
