@@ -3975,6 +3975,11 @@ extern "C" int aio_run_imgui_shell(HINSTANCE hInstance) {
         // same frame.
         if (g_fullscreen != g_win_fs) set_window_fullscreen(hwnd, g_fullscreen);
 
+        // HDR test (hdr_scene.h): swap its flip-model swapchain in when it becomes the
+        // selection and the shell's back when it stops being it. Not while a benchmark
+        // runs (the bench samples uncapped; the HDR test forces vsync).
+        AioHdrHost hdr_host = {g_dev, g_ctx, hwnd, &g_swap, &g_rtv};
+
         // Apply one coalesced swapchain resize per frame (click-drag safe). Only the
         // D3D11 host resizes a swapchain here; the GL host re-derives its glViewport
         // from the live client rect at present time each frame.
@@ -3982,16 +3987,19 @@ extern "C" int aio_run_imgui_shell(HINSTANCE hInstance) {
             UINT nw = g_resize_w, nh = g_resize_h;
             g_resize_w = g_resize_h = 0;
             if (nw > 0 && nh > 0 && g_host == HOST_D3D11 && g_dev && g_swap) {
-                release_rtv();
-                g_swap->ResizeBuffers(0, nw, nh, DXGI_FORMAT_UNKNOWN, 0);
-                create_rtv();
+                if (aio_hdr_is_active()) {
+                    // HDR owns the swapchain and its format (R10G10B10A2 / FP16):
+                    // DXGI_FORMAT_UNKNOWN is rejected on flip-model, which left the
+                    // buffers at the old size while the card laid out for the new one.
+                    aio_hdr_resize(&hdr_host);
+                } else {
+                    release_rtv();
+                    g_swap->ResizeBuffers(0, nw, nh, DXGI_FORMAT_UNKNOWN, 0);
+                    create_rtv();
+                }
             }
         }
 
-        // HDR test (hdr_scene.h): swap its flip-model swapchain in when it becomes the
-        // selection and the shell's back when it stops being it. Not while a benchmark
-        // runs (the bench samples uncapped; the HDR test forces vsync).
-        AioHdrHost hdr_host = {g_dev, g_ctx, hwnd, &g_swap, &g_rtv};
         {
             bool want_hdr = is_hdr_test(g_sel) && g_host == HOST_D3D11 && g_dev && !bench_any_active();
             if (want_hdr && !aio_hdr_is_active()) aio_hdr_enter(&hdr_host);
