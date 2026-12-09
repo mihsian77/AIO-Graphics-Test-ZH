@@ -3899,14 +3899,14 @@ extern "C" int aio_run_imgui_shell(HINSTANCE hInstance) {
     // FontGlobalScale=1.5 renders 1:1 (no GPU upscaling blur).
     float fs = g_is_wine ? 1.5f : 1.0f;
     ImFontConfig cfg;
-    cfg.OversampleH = 3; cfg.OversampleV = 2; cfg.PixelSnapH = false;
-    g_ui = io.Fonts->AddFontFromMemoryCompressedBase85TTF(InterUI_compressed_data_base85, 14.0f*fs, &cfg);
-    g_ui_big = io.Fonts->AddFontFromMemoryCompressedBase85TTF(InterUI_compressed_data_base85, 19.0f*fs, &cfg);
+    cfg.OversampleH = 1; cfg.OversampleV = 1; cfg.PixelSnapH = true;
+    g_ui = io.Fonts->AddFontFromMemoryCompressedBase85TTF(InterUI_compressed_data_base85, 13.0f*fs, &cfg);
+    g_ui_big = io.Fonts->AddFontFromMemoryCompressedBase85TTF(InterUI_compressed_data_base85, 22.0f*fs, &cfg);
     g_mono = io.Fonts->AddFontFromMemoryCompressedBase85TTF(CascadiaMono_compressed_data_base85, 12.0f*fs, &cfg);
-    g_mono_sm = io.Fonts->AddFontFromMemoryCompressedBase85TTF(CascadiaMono_compressed_data_base85, 10.0f*fs, &cfg);
-    g_mono_bg = io.Fonts->AddFontFromMemoryCompressedBase85TTF(CascadiaMono_compressed_data_base85, 20.0f*fs, &cfg);
+    g_mono_sm = io.Fonts->AddFontFromMemoryCompressedBase85TTF(CascadiaMono_compressed_data_base85, 11.0f*fs, &cfg);
+    g_mono_bg = io.Fonts->AddFontFromMemoryCompressedBase85TTF(CascadiaMono_compressed_data_base85, 22.0f*fs, &cfg);
     ImFontConfig bigcfg;
-    bigcfg.OversampleH = 2; bigcfg.OversampleV = 2; bigcfg.PixelSnapH = false;
+    bigcfg.OversampleH = 1; bigcfg.OversampleV = 1; bigcfg.PixelSnapH = true;
     g_big_ui = io.Fonts->AddFontFromMemoryCompressedBase85TTF(InterUI_compressed_data_base85, 30.0f*fs, &bigcfg);
     g_big_mono = io.Fonts->AddFontFromMemoryCompressedBase85TTF(CascadiaMono_compressed_data_base85, 24.0f*fs, &bigcfg);
     io.FontDefault = g_ui;
@@ -3914,15 +3914,15 @@ extern "C" int aio_run_imgui_shell(HINSTANCE hInstance) {
     {
         const ImWchar *cn_ranges = io.Fonts->GetGlyphRangesChineseFull();
         struct { ImFont **face; float size; } faces[] = {
-            {&g_ui, 14.0f*fs}, {&g_ui_big, 19.0f*fs}, {&g_mono, 12.0f*fs},
-            {&g_mono_sm, 10.0f*fs}, {&g_mono_bg, 20.0f*fs},
+            {&g_ui, 13.0f*fs}, {&g_ui_big, 22.0f*fs}, {&g_mono, 12.0f*fs},
+            {&g_mono_sm, 11.0f*fs}, {&g_mono_bg, 22.0f*fs},
             {&g_big_ui, 30.0f*fs}, {&g_big_mono, 24.0f*fs},
         };
         for (auto &f : faces) {
             ImFontConfig mcfg;
             mcfg.MergeMode = true;
             mcfg.DstFont = *f.face;
-            mcfg.OversampleH = 2; mcfg.OversampleV = 1;
+            mcfg.OversampleH = 1; mcfg.OversampleV = 1; mcfg.PixelSnapH = true;
             io.Fonts->AddFontFromMemoryCompressedBase85TTF(
                 CJKFont_compressed_data_base85, f.size, &mcfg, cn_ranges);
         }
