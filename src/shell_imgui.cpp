@@ -1431,8 +1431,17 @@ static void render_scene_to_offscreen(int w, int h, double t) {
 // so rendering stays 1:1 (no GPU upscaling blur).
 static float g_fs = 1.0f;
 
+static void snap_vtx(ImDrawList *dl, int v0) {
+    for (int i = v0; i < dl->VtxBuffer.Size; ++i) {
+        ImVec2 &v = dl->VtxBuffer[i].pos;
+        v.x = (float)(int)(v.x + 0.5f);
+        v.y = (float)(int)(v.y + 0.5f);
+    }
+}
 static void text_at(ImDrawList *dl, ImFont *f, float sz, ImVec2 p, ImU32 col, const char *s) {
+    int v0 = dl->VtxBuffer.Size;
     dl->AddText(f, sz * g_fs, p, col, s);
+    snap_vtx(dl, v0);
 }
 static float text_w(ImFont *f, float sz, const char *s) {
     return f->CalcTextSizeA(sz * g_fs, FLT_MAX, 0.0f, s).x;
@@ -1479,7 +1488,9 @@ static float caps_at(ImDrawList *dl, ImFont *f, float sz, ImVec2 p, ImU32 col, c
             for (int i = 0; i < clen; i++) b[i] = s[i];
             b[clen] = 0;
         }
+        int v0 = dl->VtxBuffer.Size;
         dl->AddText(f, sfs, ImVec2(x, p.y), col, b);
+        snap_vtx(dl, v0);
         x += f->CalcTextSizeA(sfs, FLT_MAX, 0.0f, b).x + spfs;
         s += clen;
     }
@@ -1487,8 +1498,10 @@ static float caps_at(ImDrawList *dl, ImFont *f, float sz, ImVec2 p, ImU32 col, c
 }
 static void bold_at(ImDrawList *dl, ImFont *f, float sz, ImVec2 p, ImU32 col, const char *s) {
     float sfs = sz * g_fs;
+    int v0 = dl->VtxBuffer.Size;
     dl->AddText(f, sfs, p, col, s);
     dl->AddText(f, sfs, ImVec2(p.x + 0.6f * g_fs, p.y), col, s);
+    snap_vtx(dl, v0);
 }
 
 // A small API chip: rounded square in the given hue.
