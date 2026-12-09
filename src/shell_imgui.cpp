@@ -1745,9 +1745,10 @@ static void draw_sparkline(ImDrawList *dl, ImVec2 p, ImVec2 size, const float *r
                 g_dark ? IM_COL32(255, 255, 255, 18) : IM_COL32(0, 0, 0, 22), 6.0f, 0, 1.0f);
     // mid grid line
     dl->AddLine(ImVec2(p.x, p.y + size.y * 0.5f), ImVec2(p.x + size.x, p.y + size.y * 0.5f),
-                IM_COL32(127, 240, 228, 30), 1.0f);
+                g_dark ? IM_COL32(127, 240, 228, 30) : IM_COL32(20, 40, 56, 24), 1.0f);
     float base = p.y + size.y;
-    ImU32 top = IM_COL32(47, 214, 195, 102), bot = IM_COL32(47, 214, 195, 5);
+    ImU32 top = g_dark ? IM_COL32(47, 214, 195, 102) : IM_COL32(15, 158, 143, 70);
+    ImU32 bot = g_dark ? IM_COL32(47, 214, 195, 5) : IM_COL32(15, 158, 143, 4);
     ImVec2 pts[N];
     for (int i = 0; i < N; ++i) {
         float x = p.x + (float)i / (N - 1) * size.x;
@@ -1757,7 +1758,7 @@ static void draw_sparkline(ImDrawList *dl, ImVec2 p, ImVec2 size, const float *r
             dl->AddRectFilledMultiColor(ImVec2(pts[i - 1].x, pts[i - 1].y),
                                         ImVec2(x, base), top, top, bot, bot);
     }
-    dl->AddPolyline(pts, N, IM_COL32(47, 214, 195, 255), 0, 1.6f);
+    dl->AddPolyline(pts, N, g_dark ? IM_COL32(47, 214, 195, 255) : IM_COL32(15, 158, 143, 255), 0, 1.6f);
     dl->AddCircleFilled(pts[N - 1], 2.4f, PAL.accentInk, 12);
 }
 
@@ -3181,7 +3182,8 @@ static void draw_viewport(ImDrawList *dl, ImVec2 o, float w, float h, float fps,
     bold_at(dl, g_mono, 12.0f, ImVec2(hp.x + 24.0f, hcy - 6.0f), IM_COL32(255, 255, 255, 255),
             g_sel->api);
     float fx = hp.x + 24.0f + apiW + 12.0f;
-    bold_at(dl, g_mono_bg, 20.0f, ImVec2(fx, hcy - 11.0f), PAL.accentInk, fpsbuf);
+    bold_at(dl, g_mono_bg, 20.0f, ImVec2(fx, hcy - 11.0f),
+            g_dark ? PAL.accentInk : IM_COL32(127, 240, 228, 255), fpsbuf);
     text_at(dl, g_mono_sm, 10.0f, ImVec2(fx + fpsW + 4.0f, hcy - 1.0f), PAL.scrMuted, "FPS");
 
     // frametime label + sparkline + lows line (all from the FpsCounter = REAL presented
