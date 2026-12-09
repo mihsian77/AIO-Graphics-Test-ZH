@@ -1425,6 +1425,28 @@ static void text_at(ImDrawList *dl, ImFont *f, float sz, ImVec2 p, ImU32 col, co
 static float text_w(ImFont *f, float sz, const char *s) {
     return f->CalcTextSizeA(sz * g_fs, FLT_MAX, 0.0f, s).x;
 }
+// Fit a label into avail px: shrink down to minSz first (keeps short names whole,
+// e.g. "DirectDraw (DX7)" in a tile), then truncate with a trailing ellipsis.
+// Never splits a UTF-8 sequence. *out_sz receives the point size actually used,
+// so callers can draw at the same size they measured with.
+static const char *ellip_to(ImFont *f, float sz, float minSz, const char *s, float avail, char *buf,
+                            size_t cap, float *out_sz) {
+    float ps = sz;
+    while (ps > minSz && text_w(f, ps, s) > avail) ps -= 0.5f;
+    *out_sz = ps;
+    if (text_w(f, ps, s) <= avail) return s;
+    size_t n = strlen(s);
+    if (n >= cap) n = cap - 1;
+    memcpy(buf, s, n);
+    buf[n] = 0;
+    float ew = text_w(f, ps, "…");
+    while (n > 0 && text_w(f, ps, buf) > avail - ew) {
+        do { --n; } while (n > 0 && ((unsigned char)buf[n] & 0xC0) == 0x80);
+        buf[n] = 0;
+    }
+    strncat(buf, "…", cap - strlen(buf) - 1);
+    return buf;
+}
 // Uppercase, letter-spaced mono caps (group headers / telemetry keys). Returns width.
 static float caps_at(ImDrawList *dl, ImFont *f, float sz, ImVec2 p, ImU32 col, const char *s,
                      float spacing) {
@@ -3336,17 +3358,21 @@ static void menu_row(const Test *t, const char *group, float w) {
     float cy = p.y + ROWH * 0.5f;
     chip(dl, ImVec2(p.x + 13.0f, cy), 4.5f, hue_col(t->hue));
     ImVec2 np(p.x + 27.0f, cy - 7.0f);
-    if (sel) bold_at(dl, g_ui, 13.0f, np, PAL.text, t->name);
-    else text_at(dl, g_ui, 13.0f, np, PAL.text, t->name);
     float fpsRight = mx.x - 10.0f;
     if (t->fps) {
         char fb[16];
         snprintf(fb, sizeof(fb), "参考 %d fps", t->fps);
         float fw = text_w(g_mono, 10.5f, fb);
-        text_at(dl, g_mono, 10.5f, ImVec2(mx.x - fw - 10.0f, cy - 5.5f), PAL.muted, fb);
         fpsRight = mx.x - fw - 10.0f;
+        text_at(dl, g_mono, 10.5f, ImVec2(mx.x - fw - 10.0f, cy - 5.5f), PAL.muted, fb);
     }
-    (void)fpsRight;  // (Phase 4: every backend embeds now - the pop-out marker is gone.)
+    // Reserve the fps column before drawing the name; long names ("原子操作（GPU Atomics）")
+    // otherwise run under "参考 ... fps".
+    char nbuf[96];
+    float nsz;
+    const char *nm = ellip_to(g_ui, 13.0f, 11.5f, t->name, fpsRight - np.x - 8.0f, nbuf, sizeof(nbuf), &nsz);
+    if (sel) bold_at(dl, g_ui, nsz, np, PAL.text, nm);
+    else text_at(dl, g_ui, nsz, np, PAL.text, nm);
     if (clicked) { g_sel = t; g_sel_group = group; }
 }
 
@@ -3370,11 +3396,17 @@ static void menu_tile(const Test *t, const char *group, float x, float y, float 
         dl->AddRect(p, mx, PAL.line, 10.0f, 0, 1.0f);
     }
     dl->AddRectFilled(p, ImVec2(p.x + 3.0f, mx.y), hue_col(t->hue), 10.0f, ImDrawFlags_RoundCornersLeft);
-    if (sel) bold_at(dl, g_ui, 12.5f, ImVec2(p.x + 12.0f, p.y + 10.0f), PAL.text, t->name);
-    else text_at(dl, g_ui, 12.5f, ImVec2(p.x + 12.0f, p.y + 10.0f), PAL.text, t->name);
+    // Tile is ~137px wide; "原子操作（GPU Atomics）" used to be cut mid-glyph at the border.
+    char nbuf[96];
+    float nsz;
+    const char *nm = ellip_to(g_ui, 12.5f, 10.5f, t->name, w - 24.0f, nbuf, sizeof(nbuf), &nsz);
+    if (sel) bold_at(dl, g_ui, nsz, ImVec2(p.x + 12.0f, p.y + 10.0f), PAL.text, nm);
+    else text_at(dl, g_ui, nsz, ImVec2(p.x + 12.0f, p.y + 10.0f), PAL.text, nm);
     char sub[24];
     if (t->fps) snprintf(sub, sizeof(sub), "参考 %d fps", t->fps);
-    else snprintf(sub, sizeof(sub), "%s", t->api);
+    else if (strcmp(group, "工具") == 0) snprintf(sub, sizeof(sub), "独立页面");
+    else if (t->api && strcmp(t->api, "Cursor Test") == 0) snprintf(sub, sizeof(sub), "独立窗口");
+    else snprintf(sub, sizeof(sub), "%s", t->api ? t->api : "");
     text_at(dl, g_mono, 10.0f, ImVec2(p.x + 12.0f, p.y + CARDH - 18.0f), PAL.muted, sub);
     if (clicked) { g_sel = t; g_sel_group = group; }
 }
