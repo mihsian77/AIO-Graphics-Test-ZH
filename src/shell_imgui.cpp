@@ -415,11 +415,11 @@ static void set_window_fullscreen(HWND hwnd, bool on) {
 // (under the GL host the default framebuffer is the client area). Writes
 // "yes (W x H at X,Y)" or "no (...)" into out; shown in the fullscreen HUD and the
 // benchmark report.
-static bool shell_fs_state(char *out, size_t cap) {
+static bool shell_fs_state(char *out, size_t cap, bool cn = false) {
     RECT cr;
     POINT p = {0, 0};
     if (!g_shell_hwnd || !GetClientRect(g_shell_hwnd, &cr)) {
-        snprintf(out, cap, "unknown");
+        snprintf(out, cap, cn ? "未知" : "unknown");
         return false;
     }
     ClientToScreen(g_shell_hwnd, &p);
@@ -441,6 +441,18 @@ static bool shell_fs_state(char *out, size_t cap) {
         sh = (int)sd.BufferDesc.Height;
     }
     const bool ok = mw > 0 && p.x == mx && p.y == my && cw == mw && ch == mh && sw == cw && sh == ch;
+    if (cn) {
+        // Same values as the report/sweep wording, shown to the user in Chinese:
+        // this line is the only place a fullscreen session explains itself.
+        if (ok)
+            snprintf(out, cap, "是（%d × %d，位置 %ld,%ld）", cw, ch, (long)p.x, (long)p.y);
+        else if (sw != cw || sh != ch)
+            snprintf(out, cap, "否（%d × %d，位置 %ld,%ld；交换链 %d × %d；屏幕 %d × %d）", cw, ch, (long)p.x,
+                     (long)p.y, sw, sh, mw, mh);
+        else
+            snprintf(out, cap, "否（%d × %d，位置 %ld,%ld；屏幕 %d × %d）", cw, ch, (long)p.x, (long)p.y, mw, mh);
+        return ok;
+    }
     if (ok)
         snprintf(out, cap, "yes (%d x %d at %ld,%ld)", cw, ch, (long)p.x, (long)p.y);
     else if (sw != cw || sh != ch)
@@ -3058,8 +3070,8 @@ static void draw_bench_overlay(ImDrawList *dl, ImVec2 o, float w, float h) {
     dl->AddRectFilled(ImVec2(barX, barY), ImVec2(barX + barW * fp, barY + 7.0f), PAL.accent, 4.0f);
     if (g_fullscreen) {  // the compositor-rule line, under the panel
         char fsb[128], fl[150];
-        bool fs_ok = shell_fs_state(fsb, sizeof(fsb));
-        snprintf(fl, sizeof(fl), "fullscreen: %s", fsb);
+        bool fs_ok = shell_fs_state(fsb, sizeof(fsb), true);
+        snprintf(fl, sizeof(fl), "全屏：%s", fsb);
         float lw = text_w(g_mono_sm, 11.0f, fl);
         text_at(dl, g_mono_sm, 11.0f, ImVec2(o.x + (w - lw) * 0.5f, pmx.y + 6.0f), fs_ok ? PAL.good : PAL.warn, fl);
     }
@@ -3197,8 +3209,8 @@ static void draw_viewport(ImDrawList *dl, ImVec2 o, float w, float h, float fps,
         // In fullscreen the strip gives way to one line: whether the window meets the
         // compositor's one-fullscreen-window rule (zero-copy).
         char fsb[128], fl[150];
-        bool fs_ok = shell_fs_state(fsb, sizeof(fsb));
-        snprintf(fl, sizeof(fl), "fullscreen: %s", fsb);
+        bool fs_ok = shell_fs_state(fsb, sizeof(fsb), true);
+        snprintf(fl, sizeof(fl), "全屏：%s", fsb);
         text_at(dl, g_mono_sm, 11.0f, ImVec2(spk.x + 2.0f, spk.y + 70.0f), fs_ok ? PAL.good : PAL.warn, fl);
         return;
     }
