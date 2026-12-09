@@ -487,13 +487,13 @@ const char *primaries_text(char *buf, size_t cap, ImU32 *col) {
             if (prim_dev(d, kPrimP3) <= 0.01f) hint = "Display P3";
             else if (prim_dev(d, kPrim709) <= 0.01f) hint = "BT.709";
             else if (prim_dev(d, kPrim2020) <= 0.01f) hint = "BT.2020";
-            if (hint) snprintf(buf, cap, "your screen's colours (from the layer's description), close to %s", hint);
-            else snprintf(buf, cap, "your screen's colours (from the layer's description)");
+            if (hint) snprintf(buf, cap, "屏幕色彩（来自图层描述），接近 %s", hint);
+            else snprintf(buf, cap, "屏幕色彩（来自图层描述）");
             if (col) *col = C_GOOD;
             break;
         }
         default:
-            snprintf(buf, cap, "none reported");
+            snprintf(buf, cap, "未报告");
             if (col) *col = C_WARN;
             break;
     }
@@ -522,7 +522,7 @@ const char *verdict_text(char *buf, size_t cap, ImU32 *col) {
             if (col) *col = C_WARN;
             break;
         default:
-            snprintf(buf, cap, "IDXGIOutput6::GetDesc1 is unavailable: the screen description cannot be checked");
+            snprintf(buf, cap, "IDXGIOutput6::GetDesc1 不可用：无法读取屏幕描述");
             if (col) *col = C_BAD;
             break;
     }
@@ -1953,6 +1953,40 @@ void aio_hdr_enter(const AioHdrHost *h) {
     apply_mode(h, best_mode());
     vk_probe_kick();
     write_report();
+}
+
+// The window changed size while the flip-model swapchain is ours. The shell used to
+// call its own ResizeBuffers (DXGI_FORMAT_UNKNOWN) through the same slot; a
+// flip-model swapchain rejects an unknown format with E_INVALIDARG, so the buffers
+// stayed at the old size while the card laid itself out for the new viewport - the
+// reported "HDR page crops after resizing the window". Resize with the mode's own
+// format instead; fall back to a full leave/enter if even that fails.
+void aio_hdr_resize(const AioHdrHost *h) {
+    if (!S.active || !h || !*h->swap) return;
+    RECT rc;
+    if (!GetClientRect(h->hwnd, &rc)) return;
+    UINT w = (UINT)((rc.right - rc.left) > 8 ? (rc.right - rc.left) : 8);
+    UINT hh = (UINT)((rc.bottom - rc.top) > 8 ? (rc.bottom - rc.top) : 8);
+    UINT bw = 0, bh = 0;
+    bb_size(*h->swap, &bw, &bh);
+    if (bw == w && bh == hh) return;
+    S.create_w = w;
+    S.create_h = hh;
+    bb_release(h);
+    HRESULT hr = (*h->swap)->ResizeBuffers(0, w, hh, S.flip ? mode_format(S.mode) : DXGI_FORMAT_UNKNOWN, 0);
+    char b[48];
+    ev("resize %ux%u (was %ux%u): ResizeBuffers(%s) %s", w, hh, bw, bh,
+       fmt_str(S.flip ? mode_format(S.mode) : DXGI_FORMAT_UNKNOWN), hr_str(hr, b, sizeof(b)));
+    bb_create(h);
+    if (FAILED(hr)) {
+        if (S.flip) {
+            ev("resize refused, rebuilding the HDR swapchain");
+            aio_hdr_leave(h);
+            aio_hdr_enter(h);
+        }
+        return;
+    }
+    read_desc(false);
 }
 
 void aio_hdr_leave(const AioHdrHost *h) {

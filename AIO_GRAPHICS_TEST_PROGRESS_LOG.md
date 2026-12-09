@@ -1,3 +1,158 @@
+## 2026-11-24 20:11 EST — RELEASE v2.3.0 (stable, Latest)
+- Merged: backup refs/backup/20261124/main-before-2.3.0 = 0f71730; main fast-forwarded to 5dce8b79 (feat/upscaler-test-scene;
+  differs from the built commit 68cdcf81 only in this log).
+- Tag 2.3.0 (lightweight) -> 68cdcf8171da833aae7ee983a7867db46272b4c6 = the commit CI 45523279993 built and the device check ran.
+- release.yml run 45523791535 GREEN (all steps; run_id 45523279993). Checked afterwards: releases/latest = 2.3.0
+  (prerelease false), assets downloaded again = 64-bit 31e43ea3..., 32-bit 498d9a8c..., CursorTest 8e076d80... (== CI ==
+  device-tested exes), release body == docs/releases/2.3.0.md. 2.3.0-pre1 was never published (its notes file stays).
+- Not changed: Bannerlator still bakes 2.2.0 (bake-aio.yml aio_tag input); the user's own AIO.desktop on the FIT still
+  points at E:\Winlator\games\AIO-2.2.0 (2.2.0 exe). Both left for the user to decide.
+- Branch feat/upscaler-test-scene kept (== main); delete only on the user's word.
+
+## 2026-11-24 — D3D11 scenes keep drawing while the window is sized/moved (MERGED main 7197b132, device-proven)
+- Why: user report (Bannerlator Wayland): while dragging the D3D11 cube window's edge the new area showed stripes and the
+  picture kept its old size until release (Windows' modal size loop stops the render loop; class had no background brush).
+- Built: fix/resize-redraw 5c332930 (frame function shared by the render loop and a WM_ENTERSIZEMOVE..WM_EXITSIZEMOVE
+  timer, USER_TIMER_MINIMUM; black class brush). CI 45531899038 green (i686 + x86_64); compiled locally with CI flags.
+- Device test: Pocket FIT, Bannerlator Wayland, real held-button edge drags (test uinput mouse): cube redrawn live at the
+  new size at ~100 fps during the drag, no stripes; ~2500 fps after release (results
+  /sdcard/Download/perf-harness/results/wlcursor6-9-1124). Other APIs' windows (GL, D3D9/10/12, Vulkan...) unchanged.
+- Merged 21:57 EST on the user's word: --no-ff 7197b132 (backup refs/backup/20261124/main-before-resize-redraw), main build
+  45536472395. No release (2.3.1 = user word).
+
+## 2026-11-24 20:05 EST — 2.3.0 STABLE release cut (feat/upscaler-test-scene)
+- User 20:0x EST: "yes do the check and publish a new stable" -> stable 2.3.0 (plain tag, Latest) instead of 2.3.0-pre1.
+  The cursor hold is cleared: X11 correct; the Wayland single-arrow is Bannerlator/Wine (2.2.0 CursorTest.exe same),
+  fixed on Bannerlator fix/wayland-desktop-cursor + Wine staging/*/wayland-cursor (user hand test passed 19:58 EST,
+  not merged/released there).
+- Release-cut commit 68cdcf81: AIO_VERSION "v2.3.0", docs/releases/2.3.0.md (from 2.3.0-pre1.md: stable header,
+  Wayland cursor note, Downloads + Credits; CursorTest.exe still published by release.yml), README "This is v2.3.0".
+  2.3.0-pre1.md kept. CI build-windows 45523279993 (dispatched, headSha 68cdcf81 checked).
+- Plan: stage the CI exes (sha checked) -> device check on the FIT with the exact release exe: upscale --fullscreen
+  --bench 10 (result box must show over the fullscreen window; report must say v2.3.0) + logcat FATAL check ->
+  backup refs/backup/20261124/main-before-2.3.0 (= main 0f71730) -> fast-forward main to 68cdcf81 -> tag 2.3.0 (full SHA)
+  -> release.yml (tag 2.3.0, notes docs/releases/2.3.0.md, run_id 45523279993) -> verify tag/assets/Latest.
+- Resume point: if the session dies mid-check: rm the FIT temp shortcut ".../Desktop/ZZ AIO new.desktop", run
+  `rootsh "sh /sdcard/Download/perf-harness/fan-restore.sh"`, bring Termux back, read results/aio230-1124/run.log.
+- 20:08 EST CI 45523279993 GREEN (build-i686 + build-x86_64; warnings only the usual pointer-cast / WIN32_LEAN_AND_MEAN).
+  Exes: 64-bit 31e43ea3..., 32-bit 498d9a8c..., CursorTest 8e076d80... (both AIO exes contain "v2.3.0"); staged
+  /sdcard/Download/AIO-upscaletest/2.3.0-68cdcf81/ + SHA256SUMS.txt, copied to Winlator/games/AIO-upscaletest (hashes
+  checked on the device).
+- 20:09 EST DEVICE CHECK PASSED (tag aio230-1124, Pocket FIT, Bannerlator a915ce79 = fix/wayland-desktop-cursor test build,
+  apk sha 7f121d06, container 1 Wayland, DD 12.8 v17 layer with a TEST winewayland.so c3b19f80 (cursor only); fan max):
+  `--cube dx11 --scene upscale --fullscreen --bench 10 --autoclose 5` 64-bit avg 2842.3 / min 156.8 / 1 % low 742.1,
+  32-bit avg 2898.3 / min 147.2 / 1 % low 911.1. Screenshots: the result box is on top of the fullscreen chart in both
+  (a5ce378 fix device-proven). 0 FATAL/ANR lines. Standalone --cube benches write only the CSV + one-line txt (no version
+  line); the version string was checked in the exes instead.
+
+## 2026-11-24 17:05–17:25 EST — Device test of 71832cb on the Pocket FIT, result-box fix, 2.3.0-pre1 prep (feat/upscaler-test-scene)
+- User 16:52 EST: "merge nis to main, aio as pre-release first" -> publish a PRE-release (not Latest) after the device test.
+  release.yml always passes --latest, so the pre-release is made with `gh release create --prerelease --target <full sha>`
+  from the CI-built exes (build-windows 45496003919: 64-bit c332fd8f..., 32-bit 7caa0316..., hashes checked on the device).
+- Device test (Bannerlator 09f3d8b0 = main code, container 1 Wayland, temporary shortcut "ZZ AIO new" = copy of the user's
+  AIO.desktop pointing at E:\Winlator\games\AIO-upscaletest; the user's AIO-2.2.0 folder untouched):
+  harness /sdcard/Download/perf-harness/aio-func.sh, tag aiofunc-1124: upscale static (2 shots 3 s apart) / bench / motion /
+  --width --height, scaletest_combo bench, --cursortest 64 + 32, upscale bench 32-bit, --open upscaler-test, --open
+  cursor-test, city bench (default 640x480 window), --hdr, app --fullscreen.
+- RESULTS aiofunc-1124 (17:05-17:10 EST, 14 launches, 0 Android FATAL/ANR, all benches wrote the CSV): upscale bench 64
+  2916.6 fps / 32 2941.2, scaletest_combo 64 3207.5 / 32 3141.7, city (default 640x480 window) 263.1; screenshots: chart
+  correct (all regions, header "AIO UPSCALER TEST 1280X720 STATIC"), motion header MOTION + pan/zoom, --width 960 --height
+  540 framed window, Cursor Test 64 + 32 (6 tiles + GDI strip), --open upscaler-test (breadcrumb Scaling Tests > Upscaler
+  Test, chart in the viewport), --open cursor-test (pane + Open Cursor Test button; Cursor Test under Display Tests), --hdr
+  card ("HDR10 NOT AVAILABLE", expected under DXVK without HDR), app --fullscreen (Exit Fullscreen pill).
+  Problems: (1) upscale --fullscreen --bench: the result box was not visible (ownerless MessageBox behind the WS_EX_TOPMOST
+  window) -> fixed a5ce378 (MB_TOPMOST | MB_SETFOREGROUND in aio_bench_show_result). (2) up64_static: screenshot at 15 s
+  black (12 s fine) on the first start of the new exe; rerun aioblack-1124 (17:13-17:15): --fullscreen --nohud,
+  --fullscreen (HUD), windowed --nohud, 7 screenshots each 6-24 s: no black frame; --fullscreen --nohud frames
+  pixel-identical over 24 s (BL's own HUD masked); HUD run differs only in the FPS bar, windowed only in the title FPS.
+  Not reproduced -> listed as known in the notes.
+- Pre-release prep: AIO_VERSION "v2.3.0-pre1" (the bench report records it), docs/releases/2.3.0-pre1.md. Next: CI on this
+  commit, result-box check on the device, tag 2.3.0-pre1 at the full built SHA, `gh release create --prerelease
+  --latest=false` with the two CI exes (release.yml always marks Latest), verify tag/assets/hashes, Latest stays 2.2.0.
+- 17:17 EST CI build-windows 45499293469 GREEN on 48f032ac (i686 + x86_64). Artifacts downloaded (zip digests OK):
+  64-bit a2c840b9..., 32-bit 4ced56b0... (contain "v2.3.0-pre1") -> /sdcard/Download/AIO-upscaletest/2.3.0-pre1-48f032ac/
+  (+ SHA256SUMS.txt) and copied over the test exes in Winlator/games/AIO-upscaletest.
+- 17:18 EST user (leaving work, losing Wi-Fi): "when I get home we will test the cursor test again to make sure it works on
+  x11 and Wayland" / "we will check that finished after I get home" -> PRE-RELEASE NOT PUBLISHED. Waiting for: (1) the user's
+  cursor test on X11 and Wayland, (2) my result-box check on the device with 48f032ac (upscale --fullscreen --bench 10).
+  Then: tag 2.3.0-pre1 at 48f032ac149d4ba21a8417353de164e17935c78b (full SHA), `gh release create 2.3.0-pre1 --prerelease
+  --latest=false --target 48f032ac149d4ba21a8417353de164e17935c78b --title "AIO Graphics Test v2.3.0-pre1" --notes-file
+  docs/releases/2.3.0-pre1.md` + the two exes from run 45499293469, verify tag == built commit, asset hashes, Latest = 2.2.0.
+- 18:13 EST user home. Made 3 shortcuts in Bannerlator container 1 for the user's Cursor Test check (64-bit 48f032ac exe,
+  execArgs --cursortest, copies of AIO.desktop): "AIO Cursor Test - X11" (renderer vulkan, displayBackend x11), "AIO Cursor
+  Test - X11 SGSR HQ" (same + scalingMode 8 = the Bannerlator cursor-after-upscale path from feat/upscaler-refresh), "AIO
+  Cursor Test - Wayland" (renderer opengl as AIO.desktop, displayBackend wayland). Remove them after the test. User launches.
+- 18:20 EST user's Wayland screenshots (6, 18:13:15-18:13:30, "AIO Cursor Test - Wayland", 64-bit 48f032ac): the pointer is the
+  SAME plain arrow on all 6 tiles (zoomed crops identical), incl. tile 6 (should be hidden); GDI strip correct. BL's Wayland
+  compositor does take guest cursors (compositor.c pointer_set_cursor + cursor_publish_shm -> app overlay, hide on NULL), and
+  the embed change in cursortest.c is only WinMain -> cursortest_main, so the cause is open: AIO main-exe setup vs a BL
+  Wayland cursor path issue. A/B shortcut made: "AIO Cursor Test - Wayland OLD 2.2.0" -> C:\AIO Graphics Test 2.2.0\CursorTest.exe
+  (baked in the container, sha256 56a6cac4... = 2.2.0 asset). Waiting for the user's run of it + the two X11 shortcuts.
+- 18:3x EST user: "it's the same on wayland old, works correctly on x11. we need to make it work on Wayland please" -> the
+  2.2.0 CursorTest.exe shows the same plain arrow on Wayland; X11 correct (incl. the X11 SGSR HQ path). AIO's embedded Cursor
+  Test is NOT the cause; the gap is Bannerlator's Wayland cursor path -> fix in Bannerlator (separate branch). AIO 2.3.0-pre1
+  can go out once the user OKs it (Wayland cursor = Bannerlator issue, noted).
+- Resume point: results in /sdcard/Download/perf-harness/results/aiofunc-1124/run.log; if interrupted: rm the temp shortcut
+  (.../Desktop/ZZ AIO new.desktop), bring Termux back.
+
+
+## 2026-11-24 — Upscaler Test chart, a launch command for every test, Cursor Test in the main exe (feat/upscaler-test-scene, not merged, no release)
+- Why: Bannerlator's compositor runs spatial upscalers (SGSR, SGSR HQ, FSR 1 EASU+RCAS, NIS, Sharpen/RCAS,
+  AMD CAS) over the whole Wine desktop when a game renders below the panel resolution; we need test content
+  that makes them comparable. User 16:40 EST: every test as an option with a launch command like the cube
+  tests, in one 32/64-bit exe pair; 16:44 EST: all of them as entries in the app's right-side list.
+- Checked first (main 0f71730): the Scaling Tests (Combo Card, Zone Plate, Resolution Wedge, Lines &
+  Diagonals, Checkerboard, Hard Edges, Banding) are cube_d3d11.c kScenes entries (`scaletest_*`, `banding`)
+  and already ran standalone with `--cube dx11 --scene <name>`, `--bench` / `--autoclose` included; they were
+  only missing from the README. The 3180-3200 next to them in the list are fixed fps hints in
+  shell_imgui.cpp, not measurements. `--hdr` already opened the app on the HDR card. Combo Card has a zone
+  plate, a 1 px grid with 3 diagonals, 1/2 px checkers and a wedge, but no line fan, 4 px checker, text,
+  colour edges, ramps or noise, so a new chart was added.
+- Built (commit 71832cb):
+  - `--cube dx11 --scene upscale` (D3D11 Upscaler Test): one static chart, layout in device pixels: 1 px
+    line fan (37 rays, 0-180 deg in 5 deg steps), zone plate (Nyquist at the corners), Siemens star (48
+    cycles), 1/2/4 px checkers, 5x7 bitmap text (1 px strokes; white on black, black on white, double size,
+    yellow on blue, low contrast; a 2x copy when the tile is tall enough), line pairs (V/H/45 deg, periods
+    2/3/4/6), hard grey edges + 8-step wedge, six saturated colour pairs (slanted edge + 2 px stripes), ramps
+    (grey, dark 0-32, R, G, B, hue, dark hue), soft value noise + 1 px grain. Header: title, render size,
+    STATIC/MOTION; 1 px white frame on the outer pixels. Output depends only on pixel position and
+    back-buffer size. M or `--motion`: slow pan/zoom below the header (nearest-neighbour resample). Font and
+    strings are generated into the HLSL source at init. Appended LAST in kScenes (index 30) because the
+    shell maps its rows to kScenes indices.
+  - D3D11 runner: `--width W --height H` (client size, AdjustWindowRectEx), `--fullscreen` (WS_POPUP +
+    WS_EX_TOPMOST at the primary monitor rect), `--nohud`. No flags = the same CreateWindow 640x480 frame as
+    before. Swapchain size comes from GetClientRect as before; the WM_SIZE resize path is unchanged.
+  - Cursor test: cursortest.c body moved into cursortest_main(); `-DAIO_CURSORTEST_EMBED` builds it into
+    both main exes as aio_run_cursortest() (`--cursortest`), without it it is still CursorTest.exe.
+    build-windows.yml compiles it and links -lmsimg32 (new static import MSIMG32.dll, a Wine builtin).
+    build-cursor-test.yml and the CursorTest artifact are unchanged.
+  - App list: Scaling Tests + "Upscaler Test" (scale_map -> 30), Display Tests + "Cursor Test" (tool pane
+    with an "Open Cursor Test" button that starts `--cursortest` as a second process; leaves fullscreen
+    first because the fullscreen shell is topmost). Keys C/K/A/D/M reach the scaling cards and the chart
+    while the pointer is over the viewport (before, only Free Look / Planet Fly got keys). New app flags:
+    `--open <name>` (any list entry; case, spaces and punctuation ignored, e.g. `--open disk-speed`) and
+    `--fullscreen`. List count 47 -> 49.
+  - Classic menu (`--classic`): Upscaler Test on its Scaling Tests page. HDR / Cursor Test not added there.
+  - README: Scaling Tests + chart regions, Cursor Test, new flags, a "Launch command for every test" table.
+- Local checks (no Wine / fxc / mingw g++ here): the generated HLSL compiles in glslang's HLSL front end
+  (fxc not run); a Python port of the pixel shader rendered 640x480, 1280x720, 1920x1080 and a motion frame
+  as intended; cube.c, cube_d3d11.c, menu.c and cursortest.c (both variants) cross-compile with x86_64
+  mingw gcc; shell_imgui.cpp passes a clang syntax-only check with stub C++ headers.
+- CI: build-windows run 45496003919 (workflow_dispatch, headSha 71832cb), jobs build-i686 + build-x86_64
+  success; only the pre-existing warnings (cube.c pointer casts, WIN32_LEAN_AND_MEAN redefinitions).
+  build-cursor-test run 45495973565 (push) success.
+- Artifacts (zip sha256 == artifact digest): AIO-Graphics-Test-windows-64bit (14969245760) exe sha256
+  c332fd8fb930e9ba804d740d238b5dc1f38b6f2c4422bac07d4dd70c67cd9592; AIO-Graphics-Test-windows-32bit
+  (14969385599) exe sha256 7caa0316179ca19012e09d567540d99837ba3eb44f172adb54124b631792560c. Staged in
+  /sdcard/Download/AIO-upscaletest/ (+ SHA256SUMS.txt), hashes re-checked there.
+- Device test: NOT device-tested.
+- Open / Next: device run by the main session: chart shader compiles under the container's d3dcompiler
+  (fxc rules differ from glslang), static frames identical with `--fullscreen --nohud`, M / `--motion`,
+  `--width/--height`, default window unchanged, `--bench 15 --autoclose 5` on `upscale` and a scaletest card,
+  Cursor Test from the app and `--cursortest` (both bitnesses), `--open`, app `--fullscreen`. Then the user
+  decides merge + release (no version bump / notes / tag done). CursorTest.exe workflow kept until then.
+- Resume point: branch feat/upscaler-test-scene @ 71832cb (worktree /root/src/AIO-wt/upscaler-test-scene);
+  exes in /sdcard/Download/AIO-upscaletest/; nothing installed or running.
 
 ## 2026-08-05 — Phase 3 — Tool datapanes + interactive input + real HUD throughput
 Why: Phase 2 embedded the live DX11 viewport. Phase 3 finishes the remaining app
@@ -732,3 +887,60 @@ broken-DXVK containers). The default D3D11 path is 100% unchanged; GL is a fallb
   from a device. Tags stay lightweight and unprefixed (2.1.0).
 - `--hdr` (exact flag): any launch without --classic/--cube/--gpuinfo opens the single-window shell; with
   --hdr it starts on Display Tests -> HDR (D3D11 host only; ignored under the OpenGL fallback host).
+
+## 2026-09-15 — True fullscreen for every test + unattended `--sweep` (branch feat/fullscreen-all, off 2.1.0)
+- Why: the Wayland perf work wants AIO-only perf runs on the Pocket FIT, and in 2.x only the HDR card
+  could meet Bannerlator's zero-copy rule (one draw at 0,0 covering the whole desktop); the in-window
+  fullscreen kept the framed Wine window.
+- The corner button / F11 / Esc now drive the true fullscreen (borderless WS_POPUP at rcMonitor,
+  HWND_TOPMOST, swapchain resized in the same frame, style/placement restored on leave) for EVERY
+  selection: all eight Graphics Backends, the DX11 scenes / demos / scaling tests, tools, and a running
+  benchmark's live render (the corner button now also shows during a run). No backend needed skipping:
+  every one renders offscreen and composites into the shell's single swapchain; none has a window of its
+  own. (Under the OpenGL fallback host the window goes fullscreen too; zero-copy there is unverified.)
+- Fullscreen HUD gains "fullscreen: yes (W x H at 0,0)" (shell_fs_state: client rect vs rcMonitor vs
+  swapchain size); the bench overlay shows it too. The benchmark report gains the AIO version, "Present:
+  uncapped", and per test the render size + fullscreen state; tests that never rendered print n/a.
+  Reports are also written as AIO-Graphics-Test_bench_report_latest.txt and to Z:\usr\tmp\.
+- `--sweep <sec>` (or `--sweep=<sec>`, default 15, max 600): selects Benchmark, goes fullscreen, queues the
+  eight backend rows (Vulkan, OpenGL, D3D12, D3D11 Spin, D3D10, D3D9, D3D8, DirectDraw/D3D7; rows the
+  host can't run are skipped), runs them uncapped, writes the usual reports, then posts WM_CLOSE. A
+  watchdog thread ends the process after 60 s without a frame (partial report marked INCOMPLETE, exit
+  code 3; exit 0 if only the shutdown stalled after a complete report).
+
+## 2026-10-21 — RELEASE v2.2.0 (stable): fullscreen-all + sweep + Vulkan MAILBOX fallback + CursorTest
+- User: merge every side branch built off 2.1.0 into main and cut one new stable. In: `feat/sweep-apis`
+  (includes `feat/fullscreen-all`: `51c9196` fullscreen for every test + `--sweep`, `1d23eeb` Vulkan
+  IMMEDIATE -> MAILBOX -> FIFO fallback, `39afef4` HUD side-channel, `aad3cd2` `--apis=`) and
+  `feat/cursor-test` (`7bf71d1` CursorTest.exe). Left out: `feat/bionic-fg-tester` (July diag branch,
+  older than 2.1.0).
+- CursorTest is now built in build-windows.yml (x86_64 leg, artifact `CursorTest`) and published by
+  release.yml as a third asset.
+- Integration branch `feat/2.2.0-integration` @ `e0e204f`, CI 39538935823 green (both legs). Main
+  fast-forwarded to it (backup `refs/backup/20261021/main-before-2.2.0` = `582454d`).
+- Device (AYANEO Pocket FIT, Adreno 750, Bannerlator main `117f8b5` Wayland session, Proton 11 arm64ec,
+  DXVK 2.4.1, VKD3D 3.0.1): standalone `--cube vk --bench 15` ran through the MAILBOX fallback, 2884 fps
+  avg (2.1.0 exits "Present mode unsupported" there); `--cube dx11` 4331 avg, matching 2.1.0;
+  CursorTest launches and its 2D strip draws (cursor tiles need hovering, not checked).
+- Caveat kept in the notes: Benchmark view / `--sweep` rows other than D3D11 go through the D3D11 shell
+  (offscreen + readback); true per-API numbers come from `--cube <api>`.
+
+## 2026-10-25 — copy-paste command boxes (docs only)
+- User: add the exe / launcher commands for per-API runs and API sweeps to the 2.2.0 release description,
+  as easy copy-and-paste boxes, and to the README in an expandable section.
+- 2.2.0 release body: the short "Measuring per-API performance" paragraph became "Command line: per-API
+  runs and sweeps" with one code box per command (every `--cube <api> --bench 15 --autoclose 5`,
+  `--sweep 15`, `--apis=`, a `.bat` loop, launcher argument boxes, Steam `%command%` and plain Wine,
+  `--gpuinfo`). Facts checked against the 2.2.0 source (cube.c CLI dispatch, shell_imgui.cpp --sweep,
+  bench.c result files). Tag, title, assets unchanged.
+- README: the same commands in a collapsible section under "CLI shortcuts". docs/releases/2.2.0.md now
+  equals the live release body.
+- The `.bat` loop is marked untested in launchers.
+
+
+## 2026-10-25 — copy-paste boxes: arguments first
+- User (DroidDeck launch-options screenshot): launchers take only the arguments. The main boxes are now
+  argument-only (`--cube vk --bench 15 --autoclose 5`, `--sweep 15`, ...); the exe + arguments forms moved
+  into "From a command prompt or Wine terminal" fold-outs; new "Where to paste the arguments" list
+  (DroidDeck launch options, Steam Properties > Launch options, Winlator/Bannerlator exec arguments, plain Wine).
+  Same change in the 2.2.0 release body, the README section and docs/releases/2.2.0.md.

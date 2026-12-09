@@ -60,6 +60,12 @@ void aio_hdr_enter(const AioHdrHost *h);
 // Restore the shell's own bitblt R8G8B8A8 swapchain and release everything.
 void aio_hdr_leave(const AioHdrHost *h);
 
+// The window changed size while this test owns the swapchain. Resizes the buffers
+// with the current mode's format; the shell must not call its own ResizeBuffers
+// (DXGI_FORMAT_UNKNOWN) on this swapchain, a flip-model one rejects it and keeps
+// the old buffer size while the UI lays itself out for the new viewport.
+void aio_hdr_resize(const AioHdrHost *h);
+
 // App exit: final report and release, WITHOUT recreating the shell swapchain (the
 // window is already destroyed, so a new swapchain would only fail). Leaves the
 // host's swapchain slot empty.

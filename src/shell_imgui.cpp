@@ -30,6 +30,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cfloat>
+#include <cctype>
 
 #include "imgui.h"
 #include "backends/imgui_impl_win32.h"
@@ -359,12 +360,14 @@ static UINT g_resize_w = 0, g_resize_h = 0;  // 0 => nothing pending
 // on-viewport control and by edge-triggered F11 / ESC in wnd_proc.
 static bool g_fullscreen = false;
 
-// True (window-level) fullscreen, used for the HDR test only: the emulator's Wayland
-// compositor puts a program's frames straight on the display layer (zero-copy) only
-// when its frame sits at 0,0 at exactly the scene size, on top. A maximised window
-// stays inside the work area (the taskbar keeps its strip), so the window becomes a
+// True (window-level) fullscreen, for every test: the emulator's Wayland compositor
+// puts a program's frames straight on the display layer (zero-copy) only when its
+// frame sits at 0,0 at exactly the scene size, on top. A maximised window stays
+// inside the work area (the taskbar keeps its strip), so the window becomes a
 // borderless topmost popup at the monitor rect (rcMonitor, not rcWork); WM_SIZE then
 // resizes the swapchain to exactly that size. Leaving restores style and placement.
+// Every backend renders into the shell's one swapchain (offscreen + composite), so
+// all of them qualify; none opens a window of its own.
 static bool g_win_fs = false;
 static WINDOWPLACEMENT g_win_fs_place;
 static LONG g_win_fs_style = 0, g_win_fs_exstyle = 0;
@@ -405,6 +408,59 @@ static void set_window_fullscreen(HWND hwnd, bool on) {
         g_win_fs = false;
         aio_diag_log("window fullscreen off: style and placement restored");
     }
+}
+
+// Whether the window meets that compositor rule right now: client area at the
+// monitor origin, exactly the monitor size, and the swapchain buffers the same size
+// (under the GL host the default framebuffer is the client area). Writes
+// "yes (W x H at X,Y)" or "no (...)" into out; shown in the fullscreen HUD and the
+// benchmark report.
+static bool shell_fs_state(char *out, size_t cap, bool cn = false) {
+    RECT cr;
+    POINT p = {0, 0};
+    if (!g_shell_hwnd || !GetClientRect(g_shell_hwnd, &cr)) {
+        snprintf(out, cap, cn ? "未知" : "unknown");
+        return false;
+    }
+    ClientToScreen(g_shell_hwnd, &p);
+    const int cw = cr.right - cr.left, ch = cr.bottom - cr.top;
+    int mx = 0, my = 0, mw = 0, mh = 0;
+    MONITORINFO mi;
+    ZeroMemory(&mi, sizeof(mi));
+    mi.cbSize = sizeof(mi);
+    if (GetMonitorInfoA(MonitorFromWindow(g_shell_hwnd, MONITOR_DEFAULTTONEAREST), &mi)) {
+        mx = mi.rcMonitor.left;
+        my = mi.rcMonitor.top;
+        mw = mi.rcMonitor.right - mi.rcMonitor.left;
+        mh = mi.rcMonitor.bottom - mi.rcMonitor.top;
+    }
+    int sw = cw, sh = ch;
+    DXGI_SWAP_CHAIN_DESC sd;
+    if (g_host == HOST_D3D11 && g_swap && SUCCEEDED(g_swap->GetDesc(&sd))) {
+        sw = (int)sd.BufferDesc.Width;
+        sh = (int)sd.BufferDesc.Height;
+    }
+    const bool ok = mw > 0 && p.x == mx && p.y == my && cw == mw && ch == mh && sw == cw && sh == ch;
+    if (cn) {
+        // Same values as the report/sweep wording, shown to the user in Chinese:
+        // this line is the only place a fullscreen session explains itself.
+        if (ok)
+            snprintf(out, cap, "是（%d × %d，位置 %ld,%ld）", cw, ch, (long)p.x, (long)p.y);
+        else if (sw != cw || sh != ch)
+            snprintf(out, cap, "否（%d × %d，位置 %ld,%ld；交换链 %d × %d；屏幕 %d × %d）", cw, ch, (long)p.x,
+                     (long)p.y, sw, sh, mw, mh);
+        else
+            snprintf(out, cap, "否（%d × %d，位置 %ld,%ld；屏幕 %d × %d）", cw, ch, (long)p.x, (long)p.y, mw, mh);
+        return ok;
+    }
+    if (ok)
+        snprintf(out, cap, "yes (%d x %d at %ld,%ld)", cw, ch, (long)p.x, (long)p.y);
+    else if (sw != cw || sh != ch)
+        snprintf(out, cap, "no (%d x %d at %ld,%ld, swapchain %d x %d; screen %d x %d)", cw, ch, (long)p.x,
+                 (long)p.y, sw, sh, mw, mh);
+    else
+        snprintf(out, cap, "no (%d x %d at %ld,%ld; screen %d x %d)", cw, ch, (long)p.x, (long)p.y, mw, mh);
+    return ok;
 }
 
 static void create_rtv() {
@@ -478,9 +534,11 @@ static LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 POINT pt = { (SHORT)LOWORD(lp), (SHORT)HIWORD(lp) };
                 ScreenToClient(hwnd, &pt);
                 RECT rc; GetClientRect(hwnd, &rc);
-                // Title bar strip: top 56px (generous for touch + 1.5x font scale).
-                // Skip rightmost ~160px (window buttons).
-                if (pt.y >= 0 && pt.y < 56 && pt.x < rc.right - 160)
+                // Title bar strip: exactly TITLE_H (34px). The old 56px strip was
+                // "generous for touch", but it also covered the top half of the
+                // toolbar chips (列表/网格, 显示/垂直同步, 主题/深色): clicks there
+                // became HTCAPTION and dragged the window instead of toggling.
+                if (pt.y >= 0 && pt.y < 34 && pt.x < rc.right - 160)
                     return HTCAPTION;
             }
             return hit;
@@ -696,6 +754,7 @@ static const Test kScaling[] = {
     {"棋盘格", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 3192, false},
     {"硬边", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 3186, false},
     {"色带测试", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 3180, false},
+    {"缩放器测试", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 0, false},
 };
 static const Test kTools[] = {
     {"GPU 信息", "GPU Info", nullptr, nullptr, H_TOOL, 0, true},
@@ -704,8 +763,11 @@ static const Test kTools[] = {
 };
 // Display tests. "HDR" is the D3D11 HDR10 test card (hdr_scene.cpp): not a
 // kScenes[] entry, because it swaps its own flip-model swapchain in while selected.
+// "Cursor Test" (tools/cursor-test/cursortest.c) needs a plain window of its own, so
+// its pane opens it as a second process of this exe (--cursortest).
 static const Test kDisplay[] = {
     {"HDR", "Direct3D 11", "d3d11 -> DXGI HDR10 -> DXVK", "Flip-Discard（垂直同步）", H_DX11, 0, false},
+    {"光标测试", "Cursor Test", nullptr, nullptr, H_TOOL, 0, true},
 };
 static const Group kGroups[] = {
     {"图形后端", kBackends, (int)(sizeof(kBackends) / sizeof(kBackends[0]))},
@@ -727,6 +789,30 @@ static const Test *g_sel = &kBackends[3];  // Direct3D 11 preselected (matches m
 static const char *g_sel_group = "图形后端";
 
 static bool is_hdr_test(const Test *t) { return t == &kDisplay[0]; }
+
+// A list entry by name for --open: case, spaces and punctuation are ignored, so
+// "Disk Speed", "disk-speed" and "diskspeed" all match. First match wins.
+static void norm_test_name(const char *in, char *out, size_t cap) {
+    size_t n = 0;
+    for (; *in && n + 1 < cap; ++in)
+        if (isalnum((unsigned char)*in)) out[n++] = (char)tolower((unsigned char)*in);
+    out[n] = 0;
+}
+static bool find_test_by_name(const char *name, const Test **t_out, const char **group_out) {
+    char want[96], have[96];
+    norm_test_name(name, want, sizeof(want));
+    if (!want[0]) return false;
+    for (int g = 0; g < kGroupCount; ++g)
+        for (int i = 0; i < kGroups[g].n; ++i) {
+            norm_test_name(kGroups[g].items[i].name, have, sizeof(have));
+            if (strcmp(want, have) == 0) {
+                *t_out = &kGroups[g].items[i];
+                *group_out = kGroups[g].name;
+                return true;
+            }
+        }
+    return false;
+}
 
 // ===========================================================================
 // Phase 2: embed the DX11 scene family (cube_d3d11.c kScenes[]) in the viewport.
@@ -1052,8 +1138,8 @@ static int cube_scene_for(const Test *t, const char *group, int *draws_out) {
     static const int dx11_draws[14] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 256, 512, 1024, 2048};
     // Showcase Demos (14 rows).
     static const int demo_map[14] = {28, 29, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18};
-    // Scaling Tests (7 rows).
-    static const int scale_map[7] = {22, 23, 24, 25, 26, 27, 21};
+    // Scaling Tests (8 rows).
+    static const int scale_map[8] = {22, 23, 24, 25, 26, 27, 21, 30};
     if (grp->items == kScenes) { *draws_out = dx11_draws[li]; return dx11_map[li]; }
     if (grp->items == kDemos) return demo_map[li];
     if (grp->items == kScaling) return scale_map[li];
@@ -1351,6 +1437,28 @@ static void text_at(ImDrawList *dl, ImFont *f, float sz, ImVec2 p, ImU32 col, co
 static float text_w(ImFont *f, float sz, const char *s) {
     return f->CalcTextSizeA(sz * g_fs, FLT_MAX, 0.0f, s).x;
 }
+// Fit a label into avail px: shrink down to minSz first (keeps short names whole,
+// e.g. "DirectDraw (DX7)" in a tile), then truncate with a trailing ellipsis.
+// Never splits a UTF-8 sequence. *out_sz receives the point size actually used,
+// so callers can draw at the same size they measured with.
+static const char *ellip_to(ImFont *f, float sz, float minSz, const char *s, float avail, char *buf,
+                            size_t cap, float *out_sz) {
+    float ps = sz;
+    while (ps > minSz && text_w(f, ps, s) > avail) ps -= 0.5f;
+    *out_sz = ps;
+    if (text_w(f, ps, s) <= avail) return s;
+    size_t n = strlen(s);
+    if (n >= cap) n = cap - 1;
+    memcpy(buf, s, n);
+    buf[n] = 0;
+    float ew = text_w(f, ps, "…");
+    while (n > 0 && text_w(f, ps, buf) > avail - ew) {
+        do { --n; } while (n > 0 && ((unsigned char)buf[n] & 0xC0) == 0x80);
+        buf[n] = 0;
+    }
+    strncat(buf, "…", cap - strlen(buf) - 1);
+    return buf;
+}
 // Uppercase, letter-spaced mono caps (group headers / telemetry keys). Returns width.
 static float caps_at(ImDrawList *dl, ImFont *f, float sz, ImVec2 p, ImU32 col, const char *s,
                      float spacing) {
@@ -1629,8 +1737,12 @@ static void draw_sparkline(ImDrawList *dl, ImVec2 p, ImVec2 size, const float *r
         if (vals[i] > mx) mx = vals[i];
     }
     mx *= 1.15f;
-    dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), IM_COL32(6, 10, 14, 128), 6.0f);
-    dl->AddRect(p, ImVec2(p.x + size.x, p.y + size.y), IM_COL32(255, 255, 255, 18), 6.0f, 0, 1.0f);
+    // Plate follows the theme: a fixed dark chip stayed a dark block on the light
+    // instrument surface (the rest of the HUD is PAL.scrText/scrMuted).
+    dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y),
+                      g_dark ? IM_COL32(6, 10, 14, 128) : IM_COL32(255, 255, 255, 150), 6.0f);
+    dl->AddRect(p, ImVec2(p.x + size.x, p.y + size.y),
+                g_dark ? IM_COL32(255, 255, 255, 18) : IM_COL32(0, 0, 0, 22), 6.0f, 0, 1.0f);
     // mid grid line
     dl->AddLine(ImVec2(p.x, p.y + size.y * 0.5f), ImVec2(p.x + size.x, p.y + size.y * 0.5f),
                 IM_COL32(127, 240, 228, 30), 1.0f);
@@ -1846,8 +1958,22 @@ static int g_bhist_sel = 0;  // selected run in the History view (0 = newest)
 static bool g_bench_sweep_active = false;
 static BHistRun g_bench_sweep;  // accumulates the in-progress Run/Run All/Run Selected
 #define AIO_BENCH_HIST_FILE "AIO-Graphics-Test_history.txt"
+// Per-row conditions of the running sweep, reported beside the numbers: the render
+// size and whether the window met the compositor's one-fullscreen-window rule.
+static char g_sweep_fs[40][96];
+static int g_sweep_rw[40], g_sweep_rh[40];
+// --sweep <sec>: the sweep was started from the command line; the app closes itself
+// when it finishes (see aio_run_imgui_shell).
+static bool g_sweep_cli = false;
 
 static bool bench_any_active() { return g_bench_ip_row >= 0; }
+
+// A bench row by its "--cube <arg>" tokens (-1 if absent).
+static int bench_row_by_arg(const char *arg) {
+    for (int i = 0; i < g_nbrows; ++i)
+        if (strcmp(g_brows[i].arg, arg) == 0) return i;
+    return -1;
+}
 
 // A bench row is unavailable under the GL fallback host iff it is an in-device
 // DX11 scene (r.scene >= 0) - those need the D3D11 device the GL host lacks. The
@@ -1919,6 +2045,49 @@ static void bench_sweep_add(const char *label, float a, float mn, float mx, floa
     snprintf(r->label, sizeof(r->label), "%s", label);
     r->avg = a; r->mn = mn; r->mx = mx; r->low1 = lo;
 }
+// The human-readable sweep report. note = an extra header line (the --sweep watchdog
+// uses it to mark a partial report), or nullptr.
+static void bench_write_report_file(const char *path, const char *note) {
+    FILE *rf = fopen(path, "w");
+    if (!rf) return;
+    fprintf(rf, "AIO Graphics Test %s - benchmark report\r\n%s   %d s per test%s\r\n", AIO_VERSION,
+            g_bench_sweep.ts, g_bench_sweep.secs, g_sweep_cli ? "   (unattended --sweep)" : "");
+    fprintf(rf, "Present: uncapped (vsync off) during every test\r\n");
+    if (note) fprintf(rf, "%s\r\n", note);
+    fprintf(rf, "\r\n%-30s %8s %8s %8s %8s   %-11s %s\r\n", "Test", "Avg", "Min", "Max", "1%low", "Render",
+            "Fullscreen");
+    for (int i = 0; i < g_bench_sweep.nrows; ++i) {
+        BHistRow *r = &g_bench_sweep.rows[i];
+        if (r->avg <= 0.0f) {
+            fprintf(rf, "%-30s %8s %8s %8s %8s   %-11s %s\r\n", r->label, "n/a", "", "", "", "-",
+                    "did not render (backend unavailable)");
+            continue;
+        }
+        char res[24];
+        snprintf(res, sizeof(res), "%dx%d", g_sweep_rw[i], g_sweep_rh[i]);
+        fprintf(rf, "%-30s %8.0f %8.0f %8.0f %8.0f   %-11s %s\r\n", r->label, r->avg, r->mn, r->mx, r->low1, res,
+                g_sweep_fs[i]);
+    }
+    fclose(rf);
+}
+
+// The report under its timestamped name, under a fixed "latest" name (what an
+// automated run reads), and a copy in the container's shared tmp (Z:\usr\tmp) when
+// that exists.
+static void bench_write_reports(const char *note) {
+    char safe[24];
+    snprintf(safe, sizeof(safe), "%s", g_bench_sweep.ts);
+    for (char *p = safe; *p; ++p) if (*p == ':' || *p == ' ') *p = '-';
+    char fn[96];
+    snprintf(fn, sizeof(fn), "AIO-Graphics-Test_bench_report_%s.txt", safe);
+    char rpath[400];
+    aio_results_path("Benchmark", fn, rpath, sizeof(rpath));
+    bench_write_report_file(rpath, note);
+    aio_results_path("Benchmark", "AIO-Graphics-Test_bench_report_latest.txt", rpath, sizeof(rpath));
+    bench_write_report_file(rpath, note);
+    bench_write_report_file("Z:\\usr\\tmp\\AIO-Graphics-Test_bench_report_latest.txt", note);
+}
+
 static void bench_sweep_finish() {
     if (!g_bench_sweep_active) return;
     g_bench_sweep_active = false;
@@ -1935,25 +2104,8 @@ static void bench_sweep_finish() {
         }
         fclose(f);
     }
-    // Timestamped human-readable report file.
-    char safe[24];
-    snprintf(safe, sizeof(safe), "%s", g_bench_sweep.ts);
-    for (char *p = safe; *p; ++p) if (*p == ':' || *p == ' ') *p = '-';
-    char fn[96];
-    snprintf(fn, sizeof(fn), "AIO-Graphics-Test_bench_report_%s.txt", safe);
-    char rpath[400];
-    aio_results_path("Benchmark", fn, rpath, sizeof(rpath));
-    FILE *rf = fopen(rpath, "w");
-    if (rf) {
-        fprintf(rf, "AIO Graphics Test - benchmark report\r\n%s   %d s per test\r\n\r\n",
-                g_bench_sweep.ts, g_bench_sweep.secs);
-        fprintf(rf, "%-30s %8s %8s %8s %8s\r\n", "测试", "平均", "最低", "最高", "1%低帧");
-        for (int i = 0; i < g_bench_sweep.nrows; ++i) {
-            BHistRow *r = &g_bench_sweep.rows[i];
-            fprintf(rf, "%-30s %8.0f %8.0f %8.0f %8.0f\r\n", r->label, r->avg, r->mn, r->mx, r->low1);
-        }
-        fclose(rf);
-    }
+    // 三份报告（时间戳 / latest / 共享 tmp）由 bench_write_reports 统一写。
+    bench_write_reports(nullptr);
     // Push into the in-memory list (newest kept) + select it in the History view.
     if (g_bhist_n >= 40) { memmove(&g_bhist[0], &g_bhist[1], 39 * sizeof(BHistRun)); g_bhist_n = 39; }
     g_bhist[g_bhist_n++] = g_bench_sweep;
@@ -1992,7 +2144,14 @@ static void bench_finish_row(double elapsed) {
     if (sum) free(sum);
     r.avg = (float)st.avg; r.mn = (float)st.min; r.mx = (float)st.max;
     g_brow_low1[i] = (float)st.low1;
-    if (g_bench_sweep_active) bench_sweep_add(r.label, r.avg, r.mn, r.mx, g_brow_low1[i]);
+    if (g_bench_sweep_active && g_bench_sweep.nrows < 40) {
+        // The conditions this row ran under (bench_sweep_add takes this slot next).
+        const int k = g_bench_sweep.nrows;
+        shell_fs_state(g_sweep_fs[k], sizeof(g_sweep_fs[k]));
+        g_sweep_rw[k] = st.frames > 0 ? g_view_w : 0;
+        g_sweep_rh[k] = st.frames > 0 ? g_view_h : 0;
+    }
+    if (g_bench_sweep_active) bench_sweep_add(r.apilabel, r.avg, r.mn, r.mx, g_brow_low1[i]);
     r.state = 0;
     g_bench_ip_row = -1;
     g_bench_active_scene = -1;
@@ -2045,6 +2204,46 @@ static void bench_enqueue_selected() {  // Run Selected: only the checked rows (
     for (int i = 0; i < g_nbrows && n < 64; ++i)
         if (g_bcheck[i] && bench_row_available(i)) tmp[n++] = i;
     bench_enqueue_list(tmp, n);
+}
+
+// --sweep: the eight Graphics Backends, in menu order, by their bench rows.
+static const char *const kSweepArgs[8] = {"vk", "gl", "dx12", "dx11 --scene spin", "dx10", "dx9", "dx8", "dx7"};
+
+// --sweep safety net. An unattended run must end even if a backend switch never
+// returns (a known Wayland-driver hazard): a background thread watches a counter the
+// render loop bumps every frame, and after 60 s without a frame it writes the rows
+// that finished (marked incomplete) and ends the process. The main thread is stuck at
+// that point, so the sweep data it reads is not changing underneath it.
+static volatile LONG g_loop_beat = 0;
+static volatile bool g_sweep_exit_posted = false;  // the sweep finished and was reported
+
+static DWORD WINAPI sweep_watchdog(LPVOID) {
+    LONG last = -1;
+    int still = 0;
+    for (;;) {
+        Sleep(1000);
+        LONG beat = g_loop_beat;
+        if (beat != last) {
+            last = beat;
+            still = 0;
+            continue;
+        }
+        if (++still < 60) continue;
+        if (g_sweep_exit_posted) {  // the report is complete; only the shutdown is stuck
+            aio_diag_log("--sweep: shutdown stalled for 60 s after the report; ending the process");
+            TerminateProcess(GetCurrentProcess(), 0);
+            return 0;
+        }
+        int row = g_bench_ip_row;
+        char note[160];
+        snprintf(note, sizeof(note),
+                 "INCOMPLETE: the app stopped rendering for 60 s during \"%s\"; the rows below finished",
+                 (row >= 0 && row < g_nbrows) ? g_brows[row].apilabel : "(between tests)");
+        bench_write_reports(note);
+        aio_diag_log("--sweep: render loop stalled for 60 s; partial report written, ending the process");
+        TerminateProcess(GetCurrentProcess(), 3);
+        return 0;
+    }
 }
 
 // A compact button drawn on the dark screen surface (datapane controls).
@@ -2761,9 +2960,9 @@ static void draw_disk_pane(ImVec2 o, float w, float h) {
         // sub line
         char sub[48];
         if (haveIops) snprintf(sub, sizeof(sub), "%.0f IOPS", iopsv);
-        else if (live) snprintf(sub, sizeof(sub), "measuring...");
+        else if (live) snprintf(sub, sizeof(sub), "测量中...");
         else if (showval || have) snprintf(sub, sizeof(sub), "%s", subs[i]);
-        else snprintf(sub, sizeof(sub), "%s", running ? "pending" : subs[i]);
+        else snprintf(sub, sizeof(sub), "%s", running ? "待运行" : subs[i]);
         text_at(dl, g_mono_sm, 10.0f, ImVec2(tx + 14.0f, tyy + tileH - 26.0f), PAL.scrMuted, sub);
         // per-tile phase progress bar (bottom)
         if (running) {
@@ -2788,10 +2987,54 @@ static void draw_disk_pane(ImVec2 o, float w, float h) {
     ImGui::EndChild();
 }
 
+// Cursor Test: opens the colour-cursor test window as a second process of this exe.
+static char g_cursor_msg[96] = "";
+
+static void launch_cursor_test() {
+    char exe[MAX_PATH];
+    if (!GetModuleFileNameA(nullptr, exe, MAX_PATH)) return;
+    char cmd[MAX_PATH + 32];
+    snprintf(cmd, sizeof(cmd), "\"%s\" --cursortest", exe);
+    STARTUPINFOA si;
+    ZeroMemory(&si, sizeof(si));
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi;
+    ZeroMemory(&pi, sizeof(pi));
+    // The fullscreen shell is topmost and would cover the new window.
+    g_fullscreen = false;
+    if (CreateProcessA(nullptr, cmd, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        snprintf(g_cursor_msg, sizeof(g_cursor_msg), "已打开。在光标测试窗口按 Esc 关闭。");
+        aio_diag_log("cursor test: started --cursortest");
+    } else {
+        snprintf(g_cursor_msg, sizeof(g_cursor_msg), "启动失败（错误码 %lu）。", GetLastError());
+    }
+}
+
+static void draw_cursor_pane(ImVec2 o, float w, float h) {
+    ImGui::SetCursorScreenPos(o);
+    ImGui::BeginChild("##cursorpane", ImVec2(w, h), false, ImGuiWindowFlags_NoBackground);
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    ImVec2 base = ImGui::GetCursorScreenPos();
+    float x0 = base.x + 20.0f, y0 = base.y + 14.0f;
+    dp_header(dl, ImVec2(x0, y0), "光标测试");
+    if (screen_button("##curopen", ImVec2(x0, y0 + 22.0f), ImVec2(150, 26), "打开光标测试", true))
+        launch_cursor_test();
+    text_at(dl, g_mono_sm, 11.0f, ImVec2(x0, y0 + 62.0f), PAL.scrMuted,
+            "彩色光标，独立窗口：把鼠标移到每个格子上。");
+    text_at(dl, g_mono_sm, 11.0f, ImVec2(x0, y0 + 80.0f), PAL.scrMuted, "命令行：--cursortest");
+    if (g_cursor_msg[0]) text_at(dl, g_mono_sm, 11.0f, ImVec2(x0, y0 + 104.0f), PAL.scrText, g_cursor_msg);
+    ImGui::Dummy(ImVec2(w - 40.0f, 130.0f));
+    ImGui::EndChild();
+}
+
 static void draw_tool_pane(ImVec2 o, float w, float h) {
+    // 工具页按显示名分发，名字必须和 kTools/kDisplay 里的中文标签一致。
     if (strcmp(g_sel->name, "GPU 信息") == 0) draw_gpu_pane(o, w, h);
     else if (strcmp(g_sel->name, "基准测试") == 0) draw_bench_pane(o, w, h);
     else if (strcmp(g_sel->name, "磁盘测速") == 0) draw_disk_pane(o, w, h);
+    else if (strcmp(g_sel->name, "光标测试") == 0) draw_cursor_pane(o, w, h);
 }
 
 // Compact progress overlay drawn OVER the live bench render in the viewport while a
@@ -2825,6 +3068,13 @@ static void draw_bench_overlay(ImDrawList *dl, ImVec2 o, float w, float h) {
     if (fp < 0) fp = 0;
     if (fp > 1) fp = 1;
     dl->AddRectFilled(ImVec2(barX, barY), ImVec2(barX + barW * fp, barY + 7.0f), PAL.accent, 4.0f);
+    if (g_fullscreen) {  // the compositor-rule line, under the panel
+        char fsb[128], fl[150];
+        bool fs_ok = shell_fs_state(fsb, sizeof(fsb), true);
+        snprintf(fl, sizeof(fl), "全屏：%s", fsb);
+        float lw = text_w(g_mono_sm, 11.0f, fl);
+        text_at(dl, g_mono_sm, 11.0f, ImVec2(o.x + (w - lw) * 0.5f, pmx.y + 6.0f), fs_ok ? PAL.good : PAL.warn, fl);
+    }
 }
 
 static void draw_viewport(ImDrawList *dl, ImVec2 o, float w, float h, float fps, bool full) {
@@ -2904,7 +3154,7 @@ static void draw_viewport(ImDrawList *dl, ImVec2 o, float w, float h, float fps,
     // create a device (no ICD / DLL set), show an inline notice - never a pop-out.
     if (g_embed_active && !g_embed_ok) {
         char line1[80];
-        snprintf(line1, sizeof(line1), "%s is unavailable in this container", g_sel->api);
+        snprintf(line1, sizeof(line1), "%s 在当前容器中不可用", g_sel->api);
         float tw = text_w(g_ui_big, 22.0f, line1);
         text_at(dl, g_ui_big, 22.0f, ImVec2(o.x + (w - tw) * 0.5f, o.y + h * 0.5f - 30.0f),
                 PAL.text, line1);  // theme-aware (empty backdrop follows theme)
@@ -2955,7 +3205,15 @@ static void draw_viewport(ImDrawList *dl, ImVec2 o, float w, float h, float fps,
     }
 
     // ---- telemetry strip (bottom) ---- (hidden in fullscreen; HUD stays)
-    if (full) return;
+    if (full) {
+        // In fullscreen the strip gives way to one line: whether the window meets the
+        // compositor's one-fullscreen-window rule (zero-copy).
+        char fsb[128], fl[150];
+        bool fs_ok = shell_fs_state(fsb, sizeof(fsb), true);
+        snprintf(fl, sizeof(fl), "全屏：%s", fsb);
+        text_at(dl, g_mono_sm, 11.0f, ImVec2(spk.x + 2.0f, spk.y + 70.0f), fs_ok ? PAL.good : PAL.warn, fl);
+        return;
+    }
     float stripH = 58.0f, sy = mx.y - stripH;
     // The strip used to be a hardcoded dark gradient while scrText follows the
     // theme, so in light mode it was dark-on-dark. Fill it from the palette.
@@ -2988,7 +3246,7 @@ static void draw_viewport(ImDrawList *dl, ImVec2 o, float w, float h, float fps,
         gpu_v = g_vkinfo.device;
         gpu_software = (g_vkinfo.software != 0);
     } else if (gpu_done) {
-        gpu_v = "Unknown GPU";
+        gpu_v = "未知 GPU";
     } else if (gpu_timed_out) {
         // Fall back to GL renderer if the WGL query finished (it runs in the same
         // background thread, after the Vulkan query — but if Vulkan wedged, GL may
@@ -3116,17 +3374,21 @@ static void menu_row(const Test *t, const char *group, float w) {
     float cy = p.y + ROWH * 0.5f;
     chip(dl, ImVec2(p.x + 13.0f, cy), 4.5f, hue_col(t->hue));
     ImVec2 np(p.x + 27.0f, cy - 7.0f);
-    if (sel) bold_at(dl, g_ui, 13.0f, np, PAL.text, t->name);
-    else text_at(dl, g_ui, 13.0f, np, PAL.text, t->name);
     float fpsRight = mx.x - 10.0f;
     if (t->fps) {
         char fb[16];
         snprintf(fb, sizeof(fb), "参考 %d fps", t->fps);
         float fw = text_w(g_mono, 10.5f, fb);
-        text_at(dl, g_mono, 10.5f, ImVec2(mx.x - fw - 10.0f, cy - 5.5f), PAL.muted, fb);
         fpsRight = mx.x - fw - 10.0f;
+        text_at(dl, g_mono, 10.5f, ImVec2(mx.x - fw - 10.0f, cy - 5.5f), PAL.muted, fb);
     }
-    (void)fpsRight;  // (Phase 4: every backend embeds now - the pop-out marker is gone.)
+    // Reserve the fps column before drawing the name; long names ("原子操作（GPU Atomics）")
+    // otherwise run under "参考 ... fps".
+    char nbuf[96];
+    float nsz;
+    const char *nm = ellip_to(g_ui, 13.0f, 11.5f, t->name, fpsRight - np.x - 8.0f, nbuf, sizeof(nbuf), &nsz);
+    if (sel) bold_at(dl, g_ui, nsz, np, PAL.text, nm);
+    else text_at(dl, g_ui, nsz, np, PAL.text, nm);
     if (clicked) { g_sel = t; g_sel_group = group; }
 }
 
@@ -3150,11 +3412,17 @@ static void menu_tile(const Test *t, const char *group, float x, float y, float 
         dl->AddRect(p, mx, PAL.line, 10.0f, 0, 1.0f);
     }
     dl->AddRectFilled(p, ImVec2(p.x + 3.0f, mx.y), hue_col(t->hue), 10.0f, ImDrawFlags_RoundCornersLeft);
-    if (sel) bold_at(dl, g_ui, 12.5f, ImVec2(p.x + 12.0f, p.y + 10.0f), PAL.text, t->name);
-    else text_at(dl, g_ui, 12.5f, ImVec2(p.x + 12.0f, p.y + 10.0f), PAL.text, t->name);
+    // Tile is ~137px wide; "原子操作（GPU Atomics）" used to be cut mid-glyph at the border.
+    char nbuf[96];
+    float nsz;
+    const char *nm = ellip_to(g_ui, 12.5f, 10.5f, t->name, w - 24.0f, nbuf, sizeof(nbuf), &nsz);
+    if (sel) bold_at(dl, g_ui, nsz, ImVec2(p.x + 12.0f, p.y + 10.0f), PAL.text, nm);
+    else text_at(dl, g_ui, nsz, ImVec2(p.x + 12.0f, p.y + 10.0f), PAL.text, nm);
     char sub[24];
     if (t->fps) snprintf(sub, sizeof(sub), "参考 %d fps", t->fps);
-    else snprintf(sub, sizeof(sub), "%s", t->api);
+    else if (strcmp(group, "工具") == 0) snprintf(sub, sizeof(sub), "独立页面");
+    else if (t->api && strcmp(t->api, "Cursor Test") == 0) snprintf(sub, sizeof(sub), "独立窗口");
+    else snprintf(sub, sizeof(sub), "%s", t->api ? t->api : "");
     text_at(dl, g_mono, 10.0f, ImVec2(p.x + 12.0f, p.y + CARDH - 18.0f), PAL.muted, sub);
     if (clicked) { g_sel = t; g_sel_group = group; }
 }
@@ -3384,6 +3652,18 @@ static void aio_hud_build_path(const Test *t, char *out, size_t cap) {
     out[o] = '\0';
 }
 
+// The Graphics Backends entry a running benchmark row drives, or nullptr when no
+// row is running. D3D11 rows render in-device scenes; the rest map through their
+// embedded backend (DirectDraw 2D and DX7 share the DirectDraw entry).
+static const Test *bench_row_test(void) {
+    if (!bench_any_active()) return nullptr;
+    if (g_bench_active_scene >= 0) return &kBackends[3];
+    if (!g_bench_active_embed) return nullptr;
+    for (int li = 0; li < 8; ++li)
+        if (kBackendEmbed[li] == g_bench_active_embed) return &kBackends[li];
+    return nullptr;
+}
+
 // Atomically publish the active-test status file. Fully guarded / silent no-op.
 static void aio_hud_write_status(const Test *t) {
     if (!t) return;
@@ -3526,6 +3806,85 @@ extern "C" int aio_run_imgui_shell(HINSTANCE hInstance) {
         g_sel = &kDisplay[0];
         g_sel_group = "显示测试";
     }
+    // --open <name> (or --open=<name>, quotes for names with spaces): open on any list
+    // entry, e.g. --open "Disk Speed", --open disk-speed, --open zone-plate.
+    if (cl && strstr(cl, "--open") != nullptr) {
+        const char *oa = strstr(cl, "--open") + 6;
+        while (*oa == ' ' || *oa == '=') ++oa;
+        char want[96] = "";
+        size_t len = (*oa == '"') ? strcspn(++oa, "\"") : strcspn(oa, " \t");
+        if (len >= sizeof(want)) len = sizeof(want) - 1;
+        memcpy(want, oa, len);
+        want[len] = 0;
+        const Test *t = nullptr;
+        const char *grp = nullptr;
+        char m[160];
+        if (find_test_by_name(want, &t, &grp) && !(is_hdr_test(t) && g_host != HOST_D3D11)) {
+            g_sel = t;
+            g_sel_group = grp;
+            snprintf(m, sizeof(m), "--open: %s / %s", grp, t->name);
+        } else {
+            snprintf(m, sizeof(m), "--open: no usable test named '%s'", want);
+        }
+        aio_diag_log(m);
+    }
+    // --fullscreen: start in the true fullscreen (same as the corner button / F11).
+    if (cl && strstr(cl, "--fullscreen") != nullptr) g_fullscreen = true;
+    // --sweep <sec> (or --sweep=<sec>): an unattended benchmark of the eight Graphics
+    // Backends, <sec> seconds each (default 15), in true fullscreen and uncapped. It is
+    // reported to AIO Results\Benchmark\ like any sweep (plus a fixed "latest" copy),
+    // then the app closes itself. A watchdog ends a run that stops rendering.
+    if (cl && strstr(cl, "--sweep") != nullptr) {
+        const char *sa = strstr(cl, "--sweep") + 7;
+        while (*sa == ' ' || *sa == '=') ++sa;
+        int secs = atoi(sa);
+        if (secs <= 0) secs = 15;
+        if (secs > 600) secs = 600;
+        g_bench_secs = secs;
+        g_sel = &kTools[1];  // Benchmark: the live render with the progress overlay
+        g_sel_group = "Tools";
+        g_fullscreen = true;
+        g_sweep_cli = true;
+        // --apis=gl,dx9,... runs only those backends (the first word of each kSweepArgs
+        // entry: vk gl dx12 dx11 dx10 dx9 dx8 dx7), in the usual order. Absent = all eight.
+        const char *ap = strstr(cl, "--apis");
+        char apis[128] = "";
+        if (ap) {
+            ap += 6;
+            while (*ap == ' ' || *ap == '=') ++ap;
+            size_t len = strcspn(ap, " \t\"");
+            if (len >= sizeof(apis)) len = sizeof(apis) - 1;
+            memcpy(apis, ap, len);
+            apis[len] = 0;
+        }
+        int rows[8], n = 0;
+        for (int k = 0; k < 8; ++k) {
+            if (apis[0]) {
+                size_t kl = strcspn(kSweepArgs[k], " ");
+                bool want = false;
+                for (const char *t = apis; *t;) {
+                    size_t tl = strcspn(t, ",");
+                    if (tl == kl && _strnicmp(t, kSweepArgs[k], kl) == 0) want = true;
+                    t += tl;
+                    if (*t == ',') ++t;
+                }
+                if (!want) continue;
+            }
+            int i = bench_row_by_arg(kSweepArgs[k]);
+            if (i >= 0 && bench_row_available(i)) rows[n++] = i;
+        }
+        bench_enqueue_list(rows, n);
+        if (n == 0) {  // nothing to run: still leave a report saying so (the app closes next frame)
+            bench_sweep_begin();
+            bench_write_reports("INCOMPLETE: none of the eight graphics backends can run in this container");
+            g_bench_sweep_active = false;
+        }
+        HANDLE wd = CreateThread(nullptr, 0, sweep_watchdog, nullptr, 0, nullptr);
+        if (wd) CloseHandle(wd);
+        char m[240];
+        snprintf(m, sizeof(m), "--sweep: %d backends (%s), %d s each, fullscreen, uncapped", n, apis[0] ? apis : "all", secs);
+        aio_diag_log(m);
+    }
 
     ShowWindow(hwnd, SW_SHOWDEFAULT);
     UpdateWindow(hwnd);
@@ -3626,15 +3985,16 @@ extern "C" int aio_run_imgui_shell(HINSTANCE hInstance) {
         static bool s_first_frame = true;
         if (s_first_frame) { aio_diag_log("first frame: begin"); }
 
-        // HDR test: the fullscreen control / F11 / ESC toggle a real borderless topmost
-        // window at the monitor rect (see set_window_fullscreen); every other test keeps
-        // the in-window fullscreen. Done before the resize below, so the WM_SIZE it
-        // raises resizes the swapchain in this same frame.
-        {
-            bool want_win_fs = g_fullscreen && is_hdr_test(g_sel) && g_host == HOST_D3D11 && g_dev &&
-                               !bench_any_active();
-            if (want_win_fs != g_win_fs) set_window_fullscreen(hwnd, want_win_fs);
-        }
+        // The fullscreen control / F11 / ESC toggle a real borderless topmost window at
+        // the monitor rect for whatever is on screen (see set_window_fullscreen). Done
+        // before the resize below, so the WM_SIZE it raises resizes the swapchain in this
+        // same frame.
+        if (g_fullscreen != g_win_fs) set_window_fullscreen(hwnd, g_fullscreen);
+
+        // HDR test (hdr_scene.h): swap its flip-model swapchain in when it becomes the
+        // selection and the shell's back when it stops being it. Not while a benchmark
+        // runs (the bench samples uncapped; the HDR test forces vsync).
+        AioHdrHost hdr_host = {g_dev, g_ctx, hwnd, &g_swap, &g_rtv};
 
         // Apply one coalesced swapchain resize per frame (click-drag safe). Only the
         // D3D11 host resizes a swapchain here; the GL host re-derives its glViewport
@@ -3643,16 +4003,19 @@ extern "C" int aio_run_imgui_shell(HINSTANCE hInstance) {
             UINT nw = g_resize_w, nh = g_resize_h;
             g_resize_w = g_resize_h = 0;
             if (nw > 0 && nh > 0 && g_host == HOST_D3D11 && g_dev && g_swap) {
-                release_rtv();
-                g_swap->ResizeBuffers(0, nw, nh, DXGI_FORMAT_UNKNOWN, 0);
-                create_rtv();
+                if (aio_hdr_is_active()) {
+                    // HDR owns the swapchain and its format (R10G10B10A2 / FP16):
+                    // DXGI_FORMAT_UNKNOWN is rejected on flip-model, which left the
+                    // buffers at the old size while the card laid out for the new one.
+                    aio_hdr_resize(&hdr_host);
+                } else {
+                    release_rtv();
+                    g_swap->ResizeBuffers(0, nw, nh, DXGI_FORMAT_UNKNOWN, 0);
+                    create_rtv();
+                }
             }
         }
 
-        // HDR test (hdr_scene.h): swap its flip-model swapchain in when it becomes the
-        // selection and the shell's back when it stops being it. Not while a benchmark
-        // runs (the bench samples uncapped; the HDR test forces vsync).
-        AioHdrHost hdr_host = {g_dev, g_ctx, hwnd, &g_swap, &g_rtv};
         {
             bool want_hdr = is_hdr_test(g_sel) && g_host == HOST_D3D11 && g_dev && !bench_any_active();
             if (want_hdr && !aio_hdr_is_active()) aio_hdr_enter(&hdr_host);
@@ -3675,6 +4038,14 @@ extern "C" int aio_run_imgui_shell(HINSTANCE hInstance) {
         // Read back last frame's scene GPU timing, then advance any running benchmark.
         poll_timing_queries();
         bench_tick(t_sec, dt_ms);
+        InterlockedIncrement(&g_loop_beat);  // --sweep watchdog: the loop is alive
+        // --sweep: close the app once the unattended sweep has run and been reported.
+        if (g_sweep_cli && !g_sweep_exit_posted && !bench_any_active() && g_bench_qpos >= g_bench_qn &&
+            !g_bench_sweep_active) {
+            g_sweep_exit_posted = true;
+            aio_diag_log("--sweep: finished and reported; closing");
+            PostMessage(hwnd, WM_CLOSE, 0, 0);
+        }
         // Record a finished disk run into history on the RUNNING->DONE edge (works
         // regardless of which tool is on screen).
         {
@@ -3737,13 +4108,17 @@ extern "C" int aio_run_imgui_shell(HINSTANCE hInstance) {
         // and gates on <2000 ms). When we're not authoritative we simply STOP
         // refreshing so the file goes stale and the HUD reverts to its own detection.
         {
+            // A benchmark (Run / Run All / --sweep) renders its rows under the Benchmark
+            // tool page, so g_sel is the tool: publish the backend the running row drives.
             static const Test *pub_test = nullptr;
             static double pub_last_ms = -1.0e9;
-            bool authoritative = (!g_sel->tool && g_scene_live) || hdr_on;
+            const Test *pub = bench_row_test();
+            if (!pub) pub = g_sel;
+            bool authoritative = (!pub->tool && g_scene_live) || hdr_on;
             if (authoritative) {
-                if (g_sel != pub_test || (now_ms - pub_last_ms) >= 500.0) {
-                    aio_hud_write_status(g_sel);
-                    pub_test = g_sel;
+                if (pub != pub_test || (now_ms - pub_last_ms) >= 500.0) {
+                    aio_hud_write_status(pub);
+                    pub_test = pub;
                     pub_last_ms = now_ms;
                 }
             } else {
@@ -3782,6 +4157,21 @@ extern "C" int aio_run_imgui_shell(HINSTANCE hInstance) {
                     aio_d3d11_input_reset();  // pointer left the viewport: release keys
                 }
             }
+            // Scaling cards (21-27) and the upscaler chart (30): their toggle keys (C/K/A
+            // cards, D/M banding, M motion), only while the pointer is over the viewport.
+            bool cards = ((cur_sc >= 21 && cur_sc <= 27) || cur_sc == 30) && g_scene_live && g_bench_ip_row < 0;
+            if (cards) {
+                ImVec2 vmin = view_o, vmax(view_o.x + rvW, view_o.y + rvH);
+                if (ImGui::IsMouseHoveringRect(vmin, vmax, false)) {
+                    static const struct { ImGuiKey k; int vk; } ck[] = {
+                        {ImGuiKey_C, 'C'}, {ImGuiKey_K, 'K'}, {ImGuiKey_A, 'A'}, {ImGuiKey_D, 'D'}, {ImGuiKey_M, 'M'},
+                    };
+                    for (int i = 0; i < (int)(sizeof(ck) / sizeof(ck[0])); ++i)
+                        aio_d3d11_input_key(ck[i].vk, ImGui::IsKeyDown(ck[i].k) ? 1 : 0);
+                } else {
+                    aio_d3d11_input_reset();
+                }
+            }
         }
 
         if (g_fullscreen) {
@@ -3797,7 +4187,7 @@ extern "C" int aio_run_imgui_shell(HINSTANCE hInstance) {
 
         // Fullscreen toggle control, pinned to the active viewport's top-right. Every
         // backend embeds now, so it's shown for any non-tool selection.
-        bool can_fs = !g_sel->tool;
+        bool can_fs = !g_sel->tool || bench_any_active();  // also a running benchmark's live render
         if (can_fs || g_fullscreen) {
             float fsRight = g_fullscreen ? (o.x + W) : (o.x + vpW);
             float fsTop = g_fullscreen ? o.y : bodyTop;
