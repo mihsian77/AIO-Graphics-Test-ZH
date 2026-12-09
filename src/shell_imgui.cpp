@@ -76,6 +76,7 @@ extern "C" {
 // prefix that lacks C:\Windows\Fonts\msyh.ttc / simhei.ttf (the old system-
 // font probe always failed there, producing '?' for every glyph).
 #include "font_cjk.inc"   // CJKFont_compressed_data_base85
+#include "font_cjk_med.inc" // CJKFontMed_compressed_data_base85 (medium weight)
 
 // ---------------------------------------------------------------------------
 // D3DCompile forwarding shim (keeps d3dcompiler dynamic - see header comment).
@@ -619,6 +620,10 @@ static ImFont *g_ui_big = nullptr;   // Inter 19 - title
 static ImFont *g_mono = nullptr;     // Cascadia 12 - data / values / fps hints
 static ImFont *g_mono_sm = nullptr;  // Cascadia 10 - group headers / telemetry keys
 static ImFont *g_mono_bg = nullptr;  // Cascadia 20 - HUD FPS
+static ImFont *g_bold = nullptr;     // Noto Sans CJK Medium 13 - titles / selected rows
+static ImFont *g_bold_big = nullptr; // Noto Sans CJK Medium 22 - large titles
+static ImFont *g_mono_b = nullptr;   // Cascadia 12, brighter alpha - bold mono
+static ImFont *g_mono_bg_b = nullptr; // Cascadia 22, brighter alpha - bold HUD number
 static ImFont *g_big_ui = nullptr;    // Inter 30 - HDR test card readout (phone scale)
 static ImFont *g_big_mono = nullptr;  // Cascadia 24 - HDR test card values
 
@@ -1497,10 +1502,16 @@ static float caps_at(ImDrawList *dl, ImFont *f, float sz, ImVec2 p, ImU32 col, c
     return x - p.x - spfs;
 }
 static void bold_at(ImDrawList *dl, ImFont *f, float sz, ImVec2 p, ImU32 col, const char *s) {
+    ImFont *bf = f;
+    if ((f == g_ui || f == g_ui_big) && g_bold)
+        bf = (sz >= 18.0f && g_bold_big) ? g_bold_big : g_bold;
+    else if (f == g_mono && g_mono_b)
+        bf = g_mono_b;
+    else if (f == g_mono_bg && g_mono_bg_b)
+        bf = g_mono_bg_b;
     float sfs = sz * g_fs;
     int v0 = dl->VtxBuffer.Size;
-    dl->AddText(f, sfs, p, col, s);
-    dl->AddText(f, sfs, ImVec2(p.x + 0.6f * g_fs, p.y), col, s);
+    dl->AddText(bf, sfs, p, col, s);
     snap_vtx(dl, v0);
 }
 
@@ -3930,12 +3941,21 @@ extern "C" int aio_run_imgui_shell(HINSTANCE hInstance) {
     g_mono_bg = io.Fonts->AddFontFromMemoryCompressedBase85TTF(CascadiaMono_compressed_data_base85, 22.0f*fs, &cfg);
     ImFontConfig bigcfg;
     bigcfg.OversampleH = 1; bigcfg.OversampleV = 1; bigcfg.PixelSnapH = true;
+    const ImWchar *cn_all = io.Fonts->GetGlyphRangesChineseFull();
+    g_bold = io.Fonts->AddFontFromMemoryCompressedBase85TTF(CJKFontMed_compressed_data_base85, 13.0f*fs, &cfg, cn_all);
+    g_bold_big = io.Fonts->AddFontFromMemoryCompressedBase85TTF(CJKFontMed_compressed_data_base85, 22.0f*fs, &bigcfg, cn_all);
+    ImFontConfig hcfg;
+    hcfg.OversampleH = 1; hcfg.OversampleV = 1; hcfg.PixelSnapH = true; hcfg.RasterizerMultiply = 1.35f;
+    g_mono_b = io.Fonts->AddFontFromMemoryCompressedBase85TTF(CascadiaMono_compressed_data_base85, 12.0f*fs, &hcfg);
+    ImFontConfig hbcfg;
+    hbcfg.OversampleH = 1; hbcfg.OversampleV = 1; hbcfg.PixelSnapH = true; hbcfg.RasterizerMultiply = 1.4f;
+    g_mono_bg_b = io.Fonts->AddFontFromMemoryCompressedBase85TTF(CascadiaMono_compressed_data_base85, 22.0f*fs, &hbcfg);
     g_big_ui = io.Fonts->AddFontFromMemoryCompressedBase85TTF(InterUI_compressed_data_base85, 30.0f*fs, &bigcfg);
     g_big_mono = io.Fonts->AddFontFromMemoryCompressedBase85TTF(CascadiaMono_compressed_data_base85, 24.0f*fs, &bigcfg);
     io.FontDefault = g_ui;
 
     {
-        const ImWchar *cn_ranges = io.Fonts->GetGlyphRangesChineseFull();
+        const ImWchar *cn_ranges = cn_all;
         struct { ImFont **face; float size; } faces[] = {
             {&g_ui, 13.0f*fs}, {&g_ui_big, 22.0f*fs}, {&g_mono, 12.0f*fs},
             {&g_mono_sm, 11.0f*fs}, {&g_mono_bg, 22.0f*fs},
