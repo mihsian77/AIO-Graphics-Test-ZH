@@ -2888,7 +2888,8 @@ static void draw_disk_pane(ImVec2 o, float w, float h) {
     }
     // right cluster
     float rcx = x0 + availW;
-    if (screen_button("##dclear", ImVec2(rcx - 110.0f, cy), ImVec2(110, 26), "清除临时文件", false,
+    if (availW >= 560.0f &&
+        screen_button("##dclear", ImVec2(rcx - 110.0f, cy), ImVec2(110, 26), "清除临时文件", false,
                       st != TQ_RUNNING) && st != TQ_RUNNING) {
         char *rep = aio_disk_cleanup();
         if (rep) {
