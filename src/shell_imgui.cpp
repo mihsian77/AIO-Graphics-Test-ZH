@@ -1496,7 +1496,7 @@ static float caps_at(ImDrawList *dl, ImFont *f, float sz, ImVec2 p, ImU32 col, c
         int v0 = dl->VtxBuffer.Size;
         dl->AddText(f, sfs, ImVec2(x, p.y), col, b);
         snap_vtx(dl, v0);
-        x += f->CalcTextSizeA(sfs, FLT_MAX, 0.0f, b).x + spfs;
+        x += f->CalcTextSizeA(sfs, FLT_MAX, 0.0f, b).x + (clen == 1 ? spfs : 0.0f);
         s += clen;
     }
     return x - p.x - spfs;
