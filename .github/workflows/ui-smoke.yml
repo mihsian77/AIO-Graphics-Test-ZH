@@ -1,0 +1,78 @@
+name: UI smoke (Wine + Xvfb)
+
+# Manual-only check that the 64-bit build still reaches its own
+# "first frame: presented OK" diagnostic under Wine on a virtual X server.
+# It stays off push triggers on purpose: a Wine or runner-image difference must not
+# block normal builds, so this is something to dispatch when UI code changes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'build-windows.yml run id to smoke (empty = latest successful on main)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve the build run
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_IN: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -n "$RUN_IN" ]; then
+            run="$RUN_IN"
+          else
+            run=$(gh api "repos/${{ github.repository }}/actions/workflows/build-windows.yml/runs?branch=main&status=success&per_page=1" \
+                  --jq '.workflow_runs[0].id // empty')
+          fi
+          [ -n "$run" ] || { echo "::error::no successful build-windows.yml run found"; exit 1; }
+          echo "using build run $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Download the 64-bit exe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ steps.pick.outputs.run }}
+        run: |
+          set -euo pipefail
+          gh run download "$RUN" -R "${{ github.repository }}" -n AIO-Graphics-Test-windows-64bit -D dl
+          ls -l dl
+          file dl/*.exe
+
+      - name: Install wine, Xvfb, mesa
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q wine64 xvfb imagemagick x11-utils libgl1-mesa-dri libglx-mesa0
+          { command -v wine64 >/dev/null && wine64 --version; } || { command -v wine >/dev/null && wine --version; } || echo "no wine wrapper on PATH"
+
+      - name: Run under Xvfb
+        run: |
+          set -uo pipefail
+          Xvfb :99 -screen 0 1280x800x24 >/tmp/xvfb.log 2>&1 &
+          sleep 3
+          if ! xdpyinfo -display :99 >/dev/null 2>&1; then
+            echo "::error::Xvfb did not come up"; cat /tmp/xvfb.log; exit 1
+          fi
+          chmod +x tools/ui-smoke/wine_smoke.sh
+          DISPLAY=:99 SMOKE_TIMEOUT=150 bash tools/ui-smoke/wine_smoke.sh \
+            "$PWD/dl/AIO-Graphics-Test-CN-64bit.exe" ui-smoke-out
+
+      - name: Upload screenshot and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-smoke
+          path: ui-smoke-out/
+          if-no-files-found: warn
