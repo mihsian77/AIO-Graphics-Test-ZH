@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   smoke:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -51,26 +51,16 @@ jobs:
           ls -l dl
           file dl/*.exe
 
-      - name: Install wine (WineHQ), Xvfb, mesa
+      - name: Install wine, Xvfb, mesa
         run: |
-          # The distro wine (6.0.3 on jammy) stalls inside the first Present() on a
-          # virtual X server, so the smoke needs a current WineHQ build. The
-          # -amd64 package alone ships no binaries, hence the winehq-stable meta.
-          sudo dpkg --add-architecture i386
-          sudo mkdir -pm755 /etc/apt/keyrings
-          sudo wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
-          sudo wget -qNP /etc/apt/sources.list.d/ https://dl.winehq.org/wine-builds/ubuntu/dists/jammy/winehq-jammy.sources
+          # Ubuntu 24.04 ships wine 9.0, new enough to present on a virtual X
+          # server; the WineHQ jammy build (11.0) fails to load kernel32 when it
+          # creates the prefix on this image.
           sudo apt-get update -q
-          sudo apt-get install -y -q --install-recommends winehq-stable \
+          sudo apt-get install -y -q --install-recommends wine wine64 \
             xvfb imagemagick x11-utils libgl1-mesa-dri libglx-mesa0
           echo "--- wine packages"; dpkg -l | awk '/^ii +wine/{print $2, $3}'
-          echo "--- wine loader layout"
-          ls -d /opt/wine-stable/lib/wine/*-windows 2>/dev/null || true
-          ls /opt/wine-stable/lib/wine/*/kernel32.dll 2>/dev/null || true
-          # Prefer the package's own launcher: the /usr/bin wrapper can keep a stale
-          # library path from an earlier distro wine.
-          w=/opt/wine-stable/bin/wine
-          [ -x "$w" ] || w=$(command -v wine64 || command -v wine || true)
+          w=$(command -v wine64 || command -v wine)
           [ -n "$w" ] || { echo "::error::no wine binary found after install"; exit 1; }
           echo "WINE_BIN=$w" >> "$GITHUB_ENV"
           echo "WINEARCH=win64" >> "$GITHUB_ENV"
