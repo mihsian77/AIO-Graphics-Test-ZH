@@ -61,7 +61,13 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --install-recommends wine-stable-amd64 \
             xvfb imagemagick x11-utils libgl1-mesa-dri libglx-mesa0
-          /opt/wine-stable/bin/wine64 --version
+          ls -l /opt/wine-stable/bin/ || true
+          # 11.x drops the separate wine64 binary under the new WoW64 layout, so probe.
+          w=$(ls /opt/wine-stable/bin/wine64 2>/dev/null || ls /opt/wine-stable/bin/wine 2>/dev/null \
+              || command -v wine64 || command -v wine || true)
+          [ -n "$w" ] || { echo "::error::no wine binary found after install"; exit 1; }
+          echo "WINE_BIN=$w" >> "$GITHUB_ENV"
+          "$w" --version
 
       - name: Run under Xvfb
         run: |
@@ -72,8 +78,7 @@ jobs:
             echo "::error::Xvfb did not come up"; cat /tmp/xvfb.log; exit 1
           fi
           chmod +x tools/ui-smoke/wine_smoke.sh
-          DISPLAY=:99 SMOKE_TIMEOUT=150 WINE_BIN=/opt/wine-stable/bin/wine64 \
-            bash tools/ui-smoke/wine_smoke.sh \
+          DISPLAY=:99 SMOKE_TIMEOUT=150 bash tools/ui-smoke/wine_smoke.sh \
             "$PWD/dl/AIO-Graphics-Test-CN-64bit.exe" ui-smoke-out
 
       - name: Upload screenshot and log
