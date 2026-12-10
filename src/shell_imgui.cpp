@@ -3453,11 +3453,23 @@ static void menu_tile(const Test *t, const char *group, float x, float y, float 
     if (sel) bold_at(dl, g_ui, nsz, ImVec2(p.x + 12.0f, p.y + 10.0f), PAL.text, nm);
     else text_at(dl, g_ui, nsz, ImVec2(p.x + 12.0f, p.y + 10.0f), PAL.text, nm);
     char sub[24];
-    if (t->fps) snprintf(sub, sizeof(sub), "参考 %d fps", t->fps);
-    else if (strcmp(group, "工具") == 0) snprintf(sub, sizeof(sub), "独立页面");
-    else if (t->api && strcmp(t->api, "Cursor Test") == 0) snprintf(sub, sizeof(sub), "独立窗口");
-    else snprintf(sub, sizeof(sub), "%s", t->api ? t->api : "");
-    text_at(dl, g_mono, 10.0f, ImVec2(p.x + 12.0f, p.y + CARDH - 18.0f), PAL.muted, sub);
+    float sy = p.y + CARDH - 18.0f;
+    if (t->fps) {
+        char nb[16];
+        snprintf(nb, sizeof(nb), "%d", t->fps);
+        const char *pre = "参考", *unit = "fps";
+        float pw = text_w(g_mono, 9.5f, pre), nw = text_w(g_mono, 10.5f, nb),
+              uw = text_w(g_mono, 9.5f, unit), gap = 3.0f;
+        float start = p.x + w - 12.0f - (pw + gap + nw + gap + uw);
+        text_at(dl, g_mono, 9.5f, ImVec2(start, sy + 1.0f), PAL.muted, pre);
+        text_at(dl, g_mono, 10.5f, ImVec2(start + pw + gap, sy), PAL.scrText, nb);
+        text_at(dl, g_mono, 9.5f, ImVec2(start + pw + gap + nw + gap, sy + 1.0f), PAL.faint, unit);
+    } else {
+        if (strcmp(group, "工具") == 0) snprintf(sub, sizeof(sub), "独立页面");
+        else if (t->api && strcmp(t->api, "Cursor Test") == 0) snprintf(sub, sizeof(sub), "独立窗口");
+        else snprintf(sub, sizeof(sub), "%s", t->api ? t->api : "");
+        text_at(dl, g_mono, 10.0f, ImVec2(p.x + 12.0f, sy), PAL.muted, sub);
+    }
     if (clicked) { g_sel = t; g_sel_group = group; }
 }
 
