@@ -2,15 +2,18 @@ name: Release (publish the CI-built exes)
 
 # Publishes a GitHub release from the EXACT exes build-windows.yml built for the
 # tagged commit, entirely on GitHub's side: nothing is uploaded from a device. Push
-# the tag first (v2.x tags have no "v", e.g. 2.1.0), then dispatch this with the tag,
-# the title and the notes file. The assets keep the names every v2 release used:
-# AIO-Graphics-Test-CN-32bit.exe and AIO-Graphics-Test-CN-64bit.exe, plus CursorTest.exe since 2.2.0.
+# the tag first (e.g. v2.3.2), then dispatch this with the tag, the title and the
+# notes file. The tag must point at a commit build-windows.yml has run for: that
+# workflow only triggers on src/, cmake/, tools/cursor-test/ and its own file, so a
+# release commit touching only docs/ has no build to publish. The assets keep the
+# names every v2 release used: AIO-Graphics-Test-CN-32bit.exe and
+# AIO-Graphics-Test-CN-64bit.exe, plus CursorTest.exe since 2.2.0.
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing tag to release (e.g. 2.1.0)'
+        description: 'Existing tag to release (e.g. v2.3.2)'
         required: true
       title:
         description: 'Release title'
