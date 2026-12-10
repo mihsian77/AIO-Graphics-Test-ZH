@@ -3970,7 +3970,7 @@ extern "C" int aio_run_imgui_shell(HINSTANCE hInstance) {
         const ImWchar *cn_ranges = cn_all;
         struct { ImFont **face; float size; } faces[] = {
             {&g_ui, 13.0f*fs}, {&g_ui_big, 22.0f*fs}, {&g_mono, 12.0f*fs},
-            {&g_mono_sm, 11.0f*fs}, {&g_mono_bg, 22.0f*fs},
+            {&g_mono_sm, 11.0f*fs}, {&g_mono_bg, 22.0f*fs}, {&g_mono_b, 12.0f*fs},
             {&g_big_ui, 30.0f*fs}, {&g_big_mono, 24.0f*fs},
         };
         for (auto &f : faces) {
