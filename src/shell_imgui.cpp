@@ -4245,7 +4245,7 @@ extern "C" int aio_run_imgui_shell(HINSTANCE hInstance) {
         bool can_fs = !g_sel->tool || bench_any_active();  // also a running benchmark's live render
         if (can_fs || g_fullscreen) {
             float fsRight = g_fullscreen ? (o.x + W) : (o.x + vpW);
-            float fsTop = g_fullscreen ? o.y : bodyTop;
+            float fsTop = g_fullscreen ? ((g_sel->tool ? (o.y + Hh - 52.0f) : o.y)) : bodyTop;
             if (fs_toggle_control(fsRight, fsTop, g_fullscreen)) g_fullscreen = !g_fullscreen;
         }
 
