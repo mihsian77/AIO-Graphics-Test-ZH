@@ -61,10 +61,12 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --install-recommends wine-stable-amd64 \
             xvfb imagemagick x11-utils libgl1-mesa-dri libglx-mesa0
-          ls -l /opt/wine-stable/bin/ || true
-          # 11.x drops the separate wine64 binary under the new WoW64 layout, so probe.
-          w=$(ls /opt/wine-stable/bin/wine64 2>/dev/null || ls /opt/wine-stable/bin/wine 2>/dev/null \
-              || command -v wine64 || command -v wine || true)
+          echo "--- executables shipped by wine-stable-amd64"
+          dpkg -L wine-stable-amd64 | grep -E '/s?bin/' || true
+          # The install prefix moved between WineHQ series, so resolve the binary
+          # from the package file list instead of assuming a fixed path.
+          w=$(dpkg -L wine-stable-amd64 | grep -E '/(wine64|wine)$' | grep -E '/s?bin/' | head -1 || true)
+          [ -n "$w" ] || w=$(command -v wine64 || command -v wine || true)
           [ -n "$w" ] || { echo "::error::no wine binary found after install"; exit 1; }
           echo "WINE_BIN=$w" >> "$GITHUB_ENV"
           "$w" --version
