@@ -64,16 +64,16 @@ jobs:
           sudo apt-get install -y -q --install-recommends winehq-stable \
             xvfb imagemagick x11-utils libgl1-mesa-dri libglx-mesa0
           echo "--- wine packages"; dpkg -l | awk '/^ii +wine/{print $2, $3}'
-          echo "--- binaries"
-          for p in wine-stable wine-stable-amd64 winehq-stable; do
-            dpkg -L "$p" 2>/dev/null | grep -E '/s?bin/wine' || true
-          done
-          w=$(for p in wine-stable wine-stable-amd64 winehq-stable; do
-                dpkg -L "$p" 2>/dev/null | grep -E '/s?bin/wine64?$'
-              done | head -1)
-          [ -n "$w" ] || w=$(command -v wine64 || command -v wine || true)
+          echo "--- wine loader layout"
+          ls -d /opt/wine-stable/lib/wine/*-windows 2>/dev/null || true
+          ls /opt/wine-stable/lib/wine/*/kernel32.dll 2>/dev/null || true
+          # Prefer the package's own launcher: the /usr/bin wrapper can keep a stale
+          # library path from an earlier distro wine.
+          w=/opt/wine-stable/bin/wine
+          [ -x "$w" ] || w=$(command -v wine64 || command -v wine || true)
           [ -n "$w" ] || { echo "::error::no wine binary found after install"; exit 1; }
           echo "WINE_BIN=$w" >> "$GITHUB_ENV"
+          echo "WINEARCH=win64" >> "$GITHUB_ENV"
           "$w" --version
 
       - name: Run under Xvfb

@@ -39,6 +39,11 @@ if [ ! -d "$WINEPREFIX/drive_c" ]; then
     else
         echo "wineboot not found; letting the first run create the prefix"
     fi
+    if grep -q "could not load kernel32" "$OUT/wineboot.log" 2>/dev/null; then
+        echo "prefix init failed to load kernel32; wine loader layout:"
+        ls -d "$(dirname "$WINE")/../lib/wine/"*-windows 2>/dev/null || true
+        ls "$(dirname "$WINE")/../lib/wine/"*/kernel32.dll 2>/dev/null || true
+    fi
     sleep 8
 fi
 
