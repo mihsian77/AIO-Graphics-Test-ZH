@@ -82,12 +82,16 @@ AIO-Graphics-Test-CN-64bit.exe --force-gl
 用 GitHub Actions 自动构建，支持 x86_64 和 i686 双架构。本地编译需要 MinGW-w64，
 具体编译参数看 `.github/workflows/build-windows.yml`。
 
-中文字体子集用 `tools/gen_cjk_font.py` 重新生成，需要系统装了 Noto Sans CJK 和 fonttools：
+中文字体子集用 `tools/gen_cjk_font.py` 重新生成，需要系统装了 Noto Sans CJK 和 fonttools。
+正文用 Regular，标题字重用 Medium，两个文件分开生成：
 
 ```bash
 python3 tools/gen_cjk_font.py \
-  --ttc /usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc \
+  --ttc /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc \
   --font-number 2 --src src --out src/font_cjk.inc --symbol CJKFont
+python3 tools/gen_cjk_font.py \
+  --ttc /usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc \
+  --font-number 2 --src src --out src/font_cjk_med.inc --symbol CJKFontMed
 ```
 
 ## 源码结构
