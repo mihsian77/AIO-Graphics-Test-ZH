@@ -32,7 +32,13 @@ echo "display: ${DISPLAY:-<unset>}"
 # A fresh prefix has no drive_c yet; the first run needs the registry and C: tree.
 if [ ! -d "$WINEPREFIX/drive_c" ]; then
     echo "initialising prefix (first run, can take a minute)..."
-    wineboot -u >"$OUT/wineboot.log" 2>&1 || true
+    WINEBOOT=$(dirname "$WINE")/wineboot
+    [ -x "$WINEBOOT" ] || WINEBOOT=$(command -v wineboot || true)
+    if [ -n "$WINEBOOT" ]; then
+        "$WINEBOOT" -u >"$OUT/wineboot.log" 2>&1 || true
+    else
+        echo "wineboot not found; letting the first run create the prefix"
+    fi
     sleep 8
 fi
 

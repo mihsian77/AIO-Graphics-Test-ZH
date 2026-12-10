@@ -51,11 +51,17 @@ jobs:
           ls -l dl
           file dl/*.exe
 
-      - name: Install wine, Xvfb, mesa
+      - name: Install wine (WineHQ), Xvfb, mesa
         run: |
+          # The distro wine (6.0.3 on jammy) stalls inside the first Present() on a
+          # virtual X server, so the smoke needs a current WineHQ build.
+          sudo mkdir -pm755 /etc/apt/keyrings
+          sudo wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
+          sudo wget -qNP /etc/apt/sources.list.d/ https://dl.winehq.org/wine-builds/ubuntu/dists/jammy/winehq-jammy.sources
           sudo apt-get update -q
-          sudo apt-get install -y -q wine64 xvfb imagemagick x11-utils libgl1-mesa-dri libglx-mesa0
-          { command -v wine64 >/dev/null && wine64 --version; } || { command -v wine >/dev/null && wine --version; } || echo "no wine wrapper on PATH"
+          sudo apt-get install -y -q --install-recommends wine-stable-amd64 \
+            xvfb imagemagick x11-utils libgl1-mesa-dri libglx-mesa0
+          /opt/wine-stable/bin/wine64 --version
 
       - name: Run under Xvfb
         run: |
@@ -66,7 +72,8 @@ jobs:
             echo "::error::Xvfb did not come up"; cat /tmp/xvfb.log; exit 1
           fi
           chmod +x tools/ui-smoke/wine_smoke.sh
-          DISPLAY=:99 SMOKE_TIMEOUT=150 bash tools/ui-smoke/wine_smoke.sh \
+          DISPLAY=:99 SMOKE_TIMEOUT=150 WINE_BIN=/opt/wine-stable/bin/wine64 \
+            bash tools/ui-smoke/wine_smoke.sh \
             "$PWD/dl/AIO-Graphics-Test-CN-64bit.exe" ui-smoke-out
 
       - name: Upload screenshot and log
