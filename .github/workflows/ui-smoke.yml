@@ -54,18 +54,23 @@ jobs:
       - name: Install wine (WineHQ), Xvfb, mesa
         run: |
           # The distro wine (6.0.3 on jammy) stalls inside the first Present() on a
-          # virtual X server, so the smoke needs a current WineHQ build.
+          # virtual X server, so the smoke needs a current WineHQ build. The
+          # -amd64 package alone ships no binaries, hence the winehq-stable meta.
+          sudo dpkg --add-architecture i386
           sudo mkdir -pm755 /etc/apt/keyrings
           sudo wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
           sudo wget -qNP /etc/apt/sources.list.d/ https://dl.winehq.org/wine-builds/ubuntu/dists/jammy/winehq-jammy.sources
           sudo apt-get update -q
-          sudo apt-get install -y -q --install-recommends wine-stable-amd64 \
+          sudo apt-get install -y -q --install-recommends winehq-stable \
             xvfb imagemagick x11-utils libgl1-mesa-dri libglx-mesa0
-          echo "--- executables shipped by wine-stable-amd64"
-          dpkg -L wine-stable-amd64 | grep -E '/s?bin/' || true
-          # The install prefix moved between WineHQ series, so resolve the binary
-          # from the package file list instead of assuming a fixed path.
-          w=$(dpkg -L wine-stable-amd64 | grep -E '/(wine64|wine)$' | grep -E '/s?bin/' | head -1 || true)
+          echo "--- wine packages"; dpkg -l | awk '/^ii +wine/{print $2, $3}'
+          echo "--- binaries"
+          for p in wine-stable wine-stable-amd64 winehq-stable; do
+            dpkg -L "$p" 2>/dev/null | grep -E '/s?bin/wine' || true
+          done
+          w=$(for p in wine-stable wine-stable-amd64 winehq-stable; do
+                dpkg -L "$p" 2>/dev/null | grep -E '/s?bin/wine64?$'
+              done | head -1)
           [ -n "$w" ] || w=$(command -v wine64 || command -v wine || true)
           [ -n "$w" ] || { echo "::error::no wine binary found after install"; exit 1; }
           echo "WINE_BIN=$w" >> "$GITHUB_ENV"
