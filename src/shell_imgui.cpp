@@ -4235,6 +4235,11 @@ extern "C" int aio_run_imgui_shell(HINSTANCE hInstance) {
             }
         }
 
+        // The upscaler test paints its own header strip with a right-aligned
+        // "WxH STATIC/MOTION" tag; reserve room for the toggle drawn below so the
+        // two never overlap (150 px = exit pill, 50 px = icon-only square + margin).
+        if (g_cur_scene == 30) aio_d3d11_up_header_safe(g_fullscreen ? 150 : 50);
+
         if (g_fullscreen) {
             draw_viewport(dl, o, W, Hh, hud_fps, true);
         } else {

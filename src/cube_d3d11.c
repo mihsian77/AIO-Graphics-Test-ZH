@@ -4196,7 +4196,7 @@ static const UpString kUpStrings[] = {
 // (glyph index per character), kStr[] ((offset << 8) | length), GLYPH_X and the
 // S_* ids, all generated in front of it.
 static const char *kUpscaleHLSL =
-    "cbuffer CB:register(b0){float iTime;float iMT;float2 iRes;float iMotion;float3 pad;}\n"
+    "cbuffer CB:register(b0){float iTime;float iMT;float2 iRes;float iMotion;float iSafe;float2 pad;}\n"
     "struct VSOut{float4 pos:SV_POSITION;float2 ndc:TEXCOORD0;};\n"
     "VSOut VSMain(uint vid:SV_VertexID){VSOut o;float2 q=float2((vid<<1)&2,vid&2);"
     "o.pos=float4(q*2.0-1.0,0.0,1.0);o.ndc=o.pos.xy;return o;}\n"
@@ -4387,7 +4387,7 @@ static const char *kUpscaleHLSL =
     "    int ty=(hh-7*s)/2;\n"
     "    int nw=ndig((uint)W),nh=ndig((uint)H);\n"
     "    int cw=6*s;\n"
-    "    int x0=W-8-((28+nw+nh)*cw-s);\n"   // right-aligned "TITLE  WxH  MODE"
+    "    int x0=W-8-(int)iSafe-((28+nw+nh)*cw-s);\n"   // right-aligned "TITLE  WxH  MODE"
     "    float v=str(p,int2(x0,ty),s,S_TITLE);\n"
     "    v+=num(p,int2(x0+19*cw,ty),s,(uint)W);\n"
     "    v+=glyph(p,int2(x0+(19+nw)*cw,ty),s,GLYPH_X);\n"
@@ -4491,7 +4491,7 @@ static char *up_build_hlsl(void) {
 typedef struct {
     float iTime, iMT;
     float resx, resy;
-    float iMotion, pad0, pad1, pad2;
+    float iMotion, iSafe, pad1, pad2;  // iSafe: px reserved on the header's right
 } UpCB;
 
 static int g_up_motion_start = 0;  // --motion
@@ -4503,9 +4503,13 @@ static struct {
     ID3D11Buffer *cbo;
     ID3D11RasterizerState *rs;
     int motion;
+    int safe_r;         // header right inset, px (0 = flush to the edge)
     double mt, last_t;  // motion clock: runs only while motion is on
     unsigned char prevM;
 } g_up;
+
+// Keep the upscaler header clear of the shell's fullscreen pill.
+void aio_d3d11_up_header_safe(int px) { g_up.safe_r = px > 0 ? px : 0; }
 
 static int up_init(ID3D11Device *dev, ID3D11DeviceContext *ctx, int w, int h) {
     (void)ctx;
@@ -4569,7 +4573,8 @@ static void up_frame(ID3D11DeviceContext *ctx, double t, float aspect) {
         cb->resx = (float)g_w;
         cb->resy = (float)g_h;
         cb->iMotion = g_up.motion ? 1.0f : 0.0f;
-        cb->pad0 = cb->pad1 = cb->pad2 = 0.0f;
+        cb->iSafe = (float)g_up.safe_r;
+        cb->pad1 = cb->pad2 = 0.0f;
         ID3D11DeviceContext_Unmap(ctx, (ID3D11Resource *)g_up.cbo, 0);
     }
     ID3D11DeviceContext_RSSetState(ctx, g_up.rs);

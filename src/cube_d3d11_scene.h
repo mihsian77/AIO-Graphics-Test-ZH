@@ -56,6 +56,11 @@ void aio_d3d11_input_wheel(float ticks);
 void aio_d3d11_input_steer(int active, float nx, float ny);
 void aio_d3d11_input_reset(void);
 
+// Reserve px on the right of the upscaler test's header strip ("AIO UPSCALER
+// TEST 1920x1080 STATIC"). The shell draws its fullscreen toggle in that corner,
+// so it passes the pill's width here; 0 keeps the header flush with the edge.
+void aio_d3d11_up_header_safe(int px);
+
 #ifdef __cplusplus
 }
 #endif
