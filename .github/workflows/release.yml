@@ -31,7 +31,76 @@ permissions:
   actions: read    # read build runs, download their artifacts
 
 jobs:
+  # Gate: the exes we are about to publish must actually reach their own first
+  # frame under Wine. Runs on the same image/wine as ui-smoke.yml.
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      RUN_ID_IN: ${{ inputs.run_id }}
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+
+      - name: Resolve the build of the tag commit
+        id: build
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          if [ -n "$RUN_ID_IN" ]; then
+            run="$RUN_ID_IN"
+          else
+            run=$(gh api "repos/$REPO/actions/workflows/build-windows.yml/runs?head_sha=$sha&status=success&per_page=1" \
+                  --jq '.workflow_runs[0].id // empty')
+          fi
+          [ -n "$run" ] || { echo "::error::no successful build-windows.yml run for $sha"; exit 1; }
+          echo "smoke build run $run ($sha)"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Download the 64-bit exe
+        env:
+          RUN: ${{ steps.build.outputs.run }}
+        run: |
+          set -euo pipefail
+          gh run download "$RUN" -R "$REPO" -n AIO-Graphics-Test-windows-64bit -D dl
+          ls -l dl
+
+      - name: Install wine, Xvfb, mesa
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --install-recommends wine wine64 \
+            xvfb imagemagick x11-utils libgl1-mesa-dri libglx-mesa0
+          w=$(command -v wine64 || command -v wine)
+          [ -n "$w" ] || { echo "::error::no wine binary found after install"; exit 1; }
+          echo "WINE_BIN=$w" >> "$GITHUB_ENV"
+          echo "WINEARCH=win64" >> "$GITHUB_ENV"
+          "$w" --version
+
+      - name: Run under Xvfb
+        run: |
+          set -uo pipefail
+          Xvfb :99 -screen 0 1280x800x24 >/tmp/xvfb.log 2>&1 &
+          sleep 3
+          xdpyinfo -display :99 >/dev/null 2>&1 || { echo "::error::Xvfb did not come up"; cat /tmp/xvfb.log; exit 1; }
+          chmod +x tools/ui-smoke/wine_smoke.sh
+          DISPLAY=:99 SMOKE_TIMEOUT=150 bash tools/ui-smoke/wine_smoke.sh \
+            "$PWD/dl/AIO-Graphics-Test-CN-64bit.exe" ui-smoke-out
+
+      - name: Upload screenshot and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-smoke
+          path: ui-smoke-out/
+          if-no-files-found: warn
+
   release:
+    needs: smoke
     runs-on: ubuntu-22.04
     env:
       GH_TOKEN: ${{ github.token }}

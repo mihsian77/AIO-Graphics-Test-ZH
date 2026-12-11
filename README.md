@@ -82,6 +82,9 @@ AIO-Graphics-Test-CN-64bit.exe --force-gl
 用 GitHub Actions 自动构建，支持 x86_64 和 i686 双架构。本地编译需要 MinGW-w64，
 具体编译参数看 `.github/workflows/build-windows.yml`。
 
+发版走 `release.yml`：上传资产前先在 Wine + Xvfb 里把 64 位 exe 跑一遍，确认能出首帧再发布。
+单独的界面检查可以手动触发 `ui-smoke.yml`。
+
 中文字体子集用 `tools/gen_cjk_font.py` 重新生成，需要系统装了 Noto Sans CJK 和 fonttools。
 正文用 Regular，标题字重用 Medium，两个文件分开生成：
 
