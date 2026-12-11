@@ -3812,7 +3812,17 @@ extern "C" int aio_run_imgui_shell(HINSTANCE hInstance) {
     // fails (Mali / broken-DXVK containers) - or if --force-gl was passed (so the GL
     // host can be exercised on an Adreno device) - fall back to an OpenGL 3.x WGL
     // context on the shell window. If BOTH fail, report and exit cleanly.
-    const char *cl = GetCommandLineA();
+    // UTF-8 view of the command line. GetCommandLineA() converts through the ANSI
+    // code page, so a Chinese --open name arrives as "?" on a GBK system and as
+    // mojibake under Wine; every argument we parse is ASCII, so UTF-8 is safe.
+    static char s_cl_utf8[8192];
+    {
+        LPWSTR wcmd = GetCommandLineW();
+        int cn = wcmd ? WideCharToMultiByte(CP_UTF8, 0, wcmd, -1, s_cl_utf8,
+                                            (int)sizeof(s_cl_utf8), NULL, NULL) : 0;
+        if (cn <= 0) s_cl_utf8[0] = 0;
+    }
+    const char *cl = s_cl_utf8;
     bool force_gl = (cl && strstr(cl, "--force-gl") != nullptr);
     bool d3d_ok = false;
     if (!force_gl) {
