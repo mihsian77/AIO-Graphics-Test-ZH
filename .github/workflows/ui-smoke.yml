@@ -1,9 +1,10 @@
 name: UI smoke (Wine + Xvfb)
 
-# Manual-only check that the 64-bit build still reaches its own
-# "first frame: presented OK" diagnostic under Wine on a virtual X server.
-# It stays off push triggers on purpose: a Wine or runner-image difference must not
-# block normal builds, so this is something to dispatch when UI code changes.
+# Check that the 64-bit build still reaches its own "first frame: presented OK"
+# diagnostic under Wine on a virtual X server. Dispatch it by hand when UI code
+# changes; release.yml runs the same steps as a gate before publishing. It stays
+# off push triggers on purpose: a Wine or runner-image difference must not block
+# normal builds.
 
 on:
   workflow_dispatch:
