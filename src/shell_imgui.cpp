@@ -4294,7 +4294,16 @@ extern "C" int aio_run_imgui_shell(HINSTANCE hInstance) {
         }
         // Count the frame that just reached glass (drives the whole HUD).
         g_fps.tick(now_ms);
-        if (s_first_frame) { aio_diag_log("first frame: presented OK"); s_first_frame = false; }
+        if (s_first_frame) {
+            aio_diag_log("first frame: presented OK");
+            // The atlas is built by the backend on the first draw, so the real
+            // upload size is only known here.
+            { char m[96]; snprintf(m, sizeof(m), "font atlas: %dx%d, %.1f MB uploaded",
+                io.Fonts->TexWidth, io.Fonts->TexHeight,
+                (double)io.Fonts->TexWidth * (double)io.Fonts->TexHeight * 4.0 / (1024.0 * 1024.0));
+              aio_diag_log(m); }
+            s_first_frame = false;
+        }
     }
 
     aio_diag_log("main loop exited; shutting down");
