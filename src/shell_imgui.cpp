@@ -799,8 +799,13 @@ static bool is_hdr_test(const Test *t) { return t == &kDisplay[0]; }
 // "Disk Speed", "disk-speed" and "diskspeed" all match. First match wins.
 static void norm_test_name(const char *in, char *out, size_t cap) {
     size_t n = 0;
-    for (; *in && n + 1 < cap; ++in)
-        if (isalnum((unsigned char)*in)) out[n++] = (char)tolower((unsigned char)*in);
+    for (; *in && n + 1 < cap; ++in) {
+        unsigned char c = (unsigned char)*in;
+        // Keep UTF-8 bytes verbatim: isalnum() in the C locale rejects every byte
+        // above 0x7f, which made --open unusable for the Chinese test names.
+        if (c >= 0x80) { out[n++] = (char)c; continue; }
+        if (isalnum(c)) out[n++] = (char)tolower(c);
+    }
     out[n] = 0;
 }
 static bool find_test_by_name(const char *name, const Test **t_out, const char **group_out) {
