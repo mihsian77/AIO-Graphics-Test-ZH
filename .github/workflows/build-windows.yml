@@ -8,6 +8,10 @@ on:
       - 'src/**'
       - 'cmake/**'
       - 'tools/cursor-test/**'
+      # release.yml publishes the build of the tag commit and reads the notes
+      # from that same tag, so a notes-only change still needs a build to
+      # release from.
+      - 'docs/releases/**'
       - '.github/workflows/build-windows.yml'
 
 jobs:
