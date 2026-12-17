@@ -27,13 +27,20 @@ jobs:
             apt: gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
             out: AIO-Graphics-Test-CN-64bit.exe
             artifact: windows-64bit
+            cflags: ''
           # 32-bit: loads the container's *x32* DXVK / VKD3D / ddraw DLL set -
           # the bitness almost every legacy DirectX (DX5/6/7/8/9) game runs as.
+          # -msse2 -mfpmath=sse: 32-bit x86 GCC defaults to x87 80-bit
+          # intermediates; stb_truetype's rasterizer then trips its own
+          # STBTT_assert(dy >= 0) while building the font atlas on the first
+          # frame. SSE2 float math matches the x86_64 build's IEEE single
+          # rounding (every x86 CPU since 2003 and Winlator's JIT have SSE2).
           - arch: i686
             prefix: i686-w64-mingw32
             apt: gcc-mingw-w64-i686 g++-mingw-w64-i686
             out: AIO-Graphics-Test-CN-32bit.exe
             artifact: windows-32bit
+            cflags: -msse2 -mfpmath=sse
     name: build-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
@@ -79,14 +86,14 @@ jobs:
               -I src -I vk/include \
               -DVK_USE_PLATFORM_WIN32_KHR -DWIN32_LEAN_AND_MEAN \
               -D_WIN32_WINNT=0x0A00 \
-              -mno-avx -mno-avx2 \
+              -mno-avx -mno-avx2 ${{ matrix.cflags }} \
               -finput-charset=UTF-8 -fexec-charset=UTF-8 \
               -O2 -o $f.o
           done
           # Cursor test (tools/cursor-test), built into the main exe for --cursortest.
           ${{ matrix.prefix }}-gcc -c tools/cursor-test/cursortest.c \
             -DAIO_CURSORTEST_EMBED -D_WIN32_WINNT=0x0A00 \
-            -mno-avx -mno-avx2 \
+            -mno-avx -mno-avx2 ${{ matrix.cflags }} \
             -O2 -o cursortest.o
 
       - name: Fetch + compile Dear ImGui shell (C++ / DX11)
@@ -105,7 +112,7 @@ jobs:
             ${{ matrix.prefix }}-g++ -c imgui/$f.cpp \
               -I imgui -I imgui/backends -I src \
               -DWIN32_LEAN_AND_MEAN -D_WIN32_WINNT=0x0A00 -fcf-protection=none \
-              -mno-avx -mno-avx2 \
+              -mno-avx -mno-avx2 ${{ matrix.cflags }} \
               -O2 -o $(basename $f).o
           done
           # -mno-avx/-mno-avx2: FEX/arm64ec can't execute AVX; without it the added
@@ -115,7 +122,7 @@ jobs:
           ${{ matrix.prefix }}-g++ -c src/shell_imgui.cpp \
             -I imgui -I imgui/backends -I src \
             -DWIN32_LEAN_AND_MEAN -D_WIN32_WINNT=0x0A00 -fcf-protection=none \
-            -mno-avx -mno-avx2 \
+            -mno-avx -mno-avx2 ${{ matrix.cflags }} \
             -finput-charset=UTF-8 -fexec-charset=UTF-8 \
             -O2 -o shell_imgui.o
           # HDR test card. Needs the Vulkan headers for its surface-format probe; that
@@ -124,7 +131,7 @@ jobs:
           ${{ matrix.prefix }}-g++ -c src/hdr_scene.cpp \
             -I imgui -I imgui/backends -I src -I vk/include \
             -DWIN32_LEAN_AND_MEAN -D_WIN32_WINNT=0x0A00 -fcf-protection=none \
-            -mno-avx -mno-avx2 \
+            -mno-avx -mno-avx2 ${{ matrix.cflags }} \
             -O2 -o hdr_scene.o
 
       - name: Build vulkan-1 import lib from the symbols actually referenced
