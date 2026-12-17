@@ -1,10 +1,10 @@
 name: UI smoke (Wine + Xvfb)
 
-# Check that the 64-bit build still reaches its own "first frame: presented OK"
-# diagnostic under Wine on a virtual X server. Dispatch it by hand when UI code
-# changes; release.yml runs the same steps as a gate before publishing. It stays
-# off push triggers on purpose: a Wine or runner-image difference must not block
-# normal builds.
+# Check that the builds still reach their own "first frame: presented OK"
+# diagnostic under Wine on a virtual X server, for both the 64-bit and the 32-bit
+# exe. Dispatch it by hand when UI code changes; release.yml runs the same steps
+# as a gate before publishing. It stays off push triggers on purpose: a Wine or
+# runner-image difference must not block normal builds.
 
 on:
   workflow_dispatch:
@@ -42,29 +42,33 @@ jobs:
           echo "using build run $run"
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
-      - name: Download the 64-bit exe
+      - name: Download the exes
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ steps.pick.outputs.run }}
         run: |
           set -euo pipefail
-          gh run download "$RUN" -R "${{ github.repository }}" -n AIO-Graphics-Test-windows-64bit -D dl
-          ls -l dl
-          file dl/*.exe
+          gh run download "$RUN" -R "${{ github.repository }}" -n AIO-Graphics-Test-windows-64bit -D dl64
+          gh run download "$RUN" -R "${{ github.repository }}" -n AIO-Graphics-Test-windows-32bit -D dl32
+          ls -l dl64 dl32
+          file dl64/*.exe dl32/*.exe
 
       - name: Install wine, Xvfb, mesa
         run: |
           # Ubuntu 24.04 ships wine 9.0, new enough to present on a virtual X
           # server; the WineHQ jammy build (11.0) fails to load kernel32 when it
-          # creates the prefix on this image.
+          # creates the prefix on this image. Wine 9.0 is a split build here: the
+          # 32-bit exe needs wine32:i386 from the i386 archive and the 32-bit
+          # mesa driver, or the 32-bit prefix cannot create a D3D11 device.
+          sudo dpkg --add-architecture i386
           sudo apt-get update -q
-          sudo apt-get install -y -q --install-recommends wine wine64 \
-            xvfb imagemagick x11-utils libgl1-mesa-dri libglx-mesa0
-          echo "--- wine packages"; dpkg -l | awk '/^ii +wine/{print $2, $3}'
+          sudo apt-get install -y -q --install-recommends wine wine64 wine32:i386 \
+            xvfb imagemagick x11-utils libgl1-mesa-dri libglx-mesa0 \
+            libgl1-mesa-dri:i386 libglx-mesa0:i386
+          echo "--- wine packages"; dpkg -l | awk '/^ii +(wine|libwine)/{print $2, $3}'
           w=$(command -v wine64 || command -v wine)
           [ -n "$w" ] || { echo "::error::no wine binary found after install"; exit 1; }
           echo "WINE_BIN=$w" >> "$GITHUB_ENV"
-          echo "WINEARCH=win64" >> "$GITHUB_ENV"
           "$w" --version
 
       - name: Run under Xvfb
@@ -76,10 +80,18 @@ jobs:
             echo "::error::Xvfb did not come up"; cat /tmp/xvfb.log; exit 1
           fi
           chmod +x tools/ui-smoke/wine_smoke.sh
-          DISPLAY=:99 SMOKE_TIMEOUT=150 bash tools/ui-smoke/wine_smoke.sh \
-            "$PWD/dl/AIO-Graphics-Test-CN-64bit.exe" ui-smoke-out
+          # Wine fixes the prefix architecture when the prefix is created, so
+          # each arch gets its own prefix and WINEARCH.
+          rc=0
+          echo "=== 64-bit smoke ==="
+          DISPLAY=:99 WINEARCH=win64 WINEPREFIX="$HOME/.wine-smoke-64" SMOKE_TIMEOUT=150 \
+            bash tools/ui-smoke/wine_smoke.sh "$PWD/dl64/AIO-Graphics-Test-CN-64bit.exe" ui-smoke-out/64bit || rc=1
+          echo "=== 32-bit smoke ==="
+          DISPLAY=:99 WINEARCH=win32 WINEPREFIX="$HOME/.wine-smoke-32" SMOKE_TIMEOUT=150 \
+            bash tools/ui-smoke/wine_smoke.sh "$PWD/dl32/AIO-Graphics-Test-CN-32bit.exe" ui-smoke-out/32bit || rc=1
+          exit $rc
 
-      - name: Upload screenshot and log
+      - name: Upload screenshots and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:

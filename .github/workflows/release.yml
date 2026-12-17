@@ -3,10 +3,10 @@ name: Release (publish the CI-built exes)
 # Publishes a GitHub release from the EXACT exes build-windows.yml built for the
 # tagged commit, entirely on GitHub's side: nothing is uploaded from a device. Push
 # the tag first (e.g. v2.3.3), then dispatch this with the tag, the title and the
-# notes file. The tag must point at a commit build-windows.yml has run for: that
-# workflow only triggers on src/, cmake/, tools/cursor-test/ and its own file, so a
-# release commit touching only docs/ has no build to publish. The assets keep the
-# names every v2 release used: AIO-Graphics-Test-CN-32bit.exe and
+# notes file. The tag must point at a commit build-windows.yml has run for; that
+# workflow triggers on src/, cmake/, tools/cursor-test/, docs/releases/ and its own
+# file, so a commit touching only other paths has no build to publish. The assets
+# keep the names every v2 release used: AIO-Graphics-Test-CN-32bit.exe and
 # AIO-Graphics-Test-CN-64bit.exe, plus CursorTest.exe since 2.2.0.
 
 on:
@@ -31,8 +31,9 @@ permissions:
   actions: read    # read build runs, download their artifacts
 
 jobs:
-  # Gate: the exes we are about to publish must actually reach their own first
-  # frame under Wine. Runs on the same image/wine as ui-smoke.yml.
+  # Gate: the exes we are about to publish (64-bit and 32-bit) must actually
+  # reach their own first frame under Wine. Runs on the same image/wine as
+  # ui-smoke.yml.
   smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -62,23 +63,28 @@ jobs:
           echo "smoke build run $run ($sha)"
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
-      - name: Download the 64-bit exe
+      - name: Download the exes
         env:
           RUN: ${{ steps.build.outputs.run }}
         run: |
           set -euo pipefail
-          gh run download "$RUN" -R "$REPO" -n AIO-Graphics-Test-windows-64bit -D dl
-          ls -l dl
+          gh run download "$RUN" -R "$REPO" -n AIO-Graphics-Test-windows-64bit -D dl64
+          gh run download "$RUN" -R "$REPO" -n AIO-Graphics-Test-windows-32bit -D dl32
+          ls -l dl64 dl32
 
       - name: Install wine, Xvfb, mesa
         run: |
+          # wine32:i386 and the 32-bit mesa driver are needed for the 32-bit
+          # prefix to create a D3D11 device (see ui-smoke.yml).
+          sudo dpkg --add-architecture i386
           sudo apt-get update -q
-          sudo apt-get install -y -q --install-recommends wine wine64 \
-            xvfb imagemagick x11-utils libgl1-mesa-dri libglx-mesa0
+          sudo apt-get install -y -q --install-recommends wine wine64 wine32:i386 \
+            xvfb imagemagick x11-utils libgl1-mesa-dri libglx-mesa0 \
+            libgl1-mesa-dri:i386 libglx-mesa0:i386
+          echo "--- wine packages"; dpkg -l | awk '/^ii +(wine|libwine)/{print $2, $3}'
           w=$(command -v wine64 || command -v wine)
           [ -n "$w" ] || { echo "::error::no wine binary found after install"; exit 1; }
           echo "WINE_BIN=$w" >> "$GITHUB_ENV"
-          echo "WINEARCH=win64" >> "$GITHUB_ENV"
           "$w" --version
 
       - name: Run under Xvfb
@@ -86,12 +92,20 @@ jobs:
           set -uo pipefail
           Xvfb :99 -screen 0 1280x800x24 >/tmp/xvfb.log 2>&1 &
           sleep 3
-          xdpyinfo -display :99 >/dev/null 2>&1 || { echo "::error::Xvfb did not come up"; cat /tmp/xvfb.log; exit 1; }
+          if ! xdpyinfo -display :99 >/dev/null 2>&1; then
+            echo "::error::Xvfb did not come up"; cat /tmp/xvfb.log; exit 1
+          fi
           chmod +x tools/ui-smoke/wine_smoke.sh
-          DISPLAY=:99 SMOKE_TIMEOUT=150 bash tools/ui-smoke/wine_smoke.sh \
-            "$PWD/dl/AIO-Graphics-Test-CN-64bit.exe" ui-smoke-out
+          rc=0
+          echo "=== 64-bit smoke ==="
+          DISPLAY=:99 WINEARCH=win64 WINEPREFIX="$HOME/.wine-smoke-64" SMOKE_TIMEOUT=150 \
+            bash tools/ui-smoke/wine_smoke.sh "$PWD/dl64/AIO-Graphics-Test-CN-64bit.exe" ui-smoke-out/64bit || rc=1
+          echo "=== 32-bit smoke ==="
+          DISPLAY=:99 WINEARCH=win32 WINEPREFIX="$HOME/.wine-smoke-32" SMOKE_TIMEOUT=150 \
+            bash tools/ui-smoke/wine_smoke.sh "$PWD/dl32/AIO-Graphics-Test-CN-32bit.exe" ui-smoke-out/32bit || rc=1
+          exit $rc
 
-      - name: Upload screenshot and log
+      - name: Upload screenshots and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
