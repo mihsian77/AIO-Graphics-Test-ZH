@@ -7,7 +7,7 @@ name: Release (publish the CI-built exes)
 # workflow triggers on src/, cmake/, tools/cursor-test/, docs/releases/ and its own
 # file, so a commit touching only other paths has no build to publish. The assets
 # keep the names every v2 release used: AIO-Graphics-Test-CN-32bit.exe and
-# AIO-Graphics-Test-CN-64bit.exe, plus CursorTest.exe since 2.2.0.
+# AIO-Graphics-Test-CN-64bit.exe, plus CursorTest.exe since 2.3.1.
 
 on:
   workflow_dispatch:
@@ -40,7 +40,6 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
-      TAG: ${{ inputs.tag }}
       RUN_ID_IN: ${{ inputs.run_id }}
     steps:
       - name: Check out the tag
