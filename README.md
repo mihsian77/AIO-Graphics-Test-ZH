@@ -103,7 +103,7 @@ python3 tools/gen_cjk_font.py \
 - `src/hdr_scene.cpp` — HDR 测试卡和数值诊断面板
 - `src/gpuinfo.c` — Vulkan / OpenGL 适配器信息查询
 - `src/cpuinfo.c` — CPU 和内存信息（含 Box64 检测）
-- `src/font_cjk.inc` — 嵌入的中文字体子集（base85 + stb 压缩）
+- `src/font_cjk.inc`、`src/font_cjk_med.inc` — 嵌入的中文字体子集（正文 Regular / 标题 Medium，base85 + stb 压缩）
 - `tools/gen_cjk_font.py` — 字体子集化脚本
 - `tools/binary_to_compressed_c.cpp` — ImGui 官方字体编码工具
 

@@ -21,16 +21,18 @@ DirectX SDK sample *data* (meshes, textures, caustics) — see the dedicated sec
   Licensed under **Apache-2.0** (see the header in `src/cube.c` and `LICENSE`).
   https://github.com/KhronosGroup/Vulkan-Tools
 
-- **Noto Sans CJK SC** — the embedded CJK font (`src/font_cjk.inc`) is a subset of
-  Noto Sans CJK SC Medium, subsetted to the characters the Chinese UI actually uses
-  (`tools/gen_cjk_font.py`). © Google Inc., licensed under the **SIL Open Font License 1.1**
-  (OFL-1.1). The subset is embedded as zlib-compressed base85 so the binary has no runtime
-  dependency on system CJK fonts (which a pristine Wine/Winlator prefix lacks).
+- **Noto Sans CJK SC** — the embedded CJK font subsets `src/font_cjk.inc` (Regular,
+  body text) and `src/font_cjk_med.inc` (Medium, headings) are subsets of Noto Sans
+  CJK SC, subsetted to the characters the Chinese UI actually uses
+  (`tools/gen_cjk_font.py`). © 2014–2021 Adobe (http://www.adobe.com/), licensed under
+  the **SIL Open Font License 1.1** (OFL-1.1; see `LICENSE-OFL-1.1`). The subsets are
+  embedded as zlib-compressed base85 so the binary has no runtime dependency on system
+  CJK fonts (which a pristine Wine/Winlator prefix lacks).
   https://github.com/notofonts/noto-cjk
 
 ## Build-time dependencies (fetched in CI, not vendored)
 
-- **Vulkan-Headers**, **Vulkan-Loader** — © The Khronos Group, Apache-2.0.
+- **Vulkan-Headers** — © The Khronos Group, Apache-2.0.
 - **glslang** — Khronos reference GLSL→SPIR-V compiler, Apache-2.0 / BSD.
 - **mingw-w64** — GCC cross-toolchain for the Windows PE target.
 
