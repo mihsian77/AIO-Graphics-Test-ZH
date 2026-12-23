@@ -760,6 +760,8 @@ static const Test kScaling[] = {
     {"硬边", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 3186, false},
     {"色带测试", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 3180, false},
     {"缩放器测试", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 0, false},
+    // 在独立窗口中打开（第二个进程）：--cube dx12 --scene npu。
+    {"NPU 缩放器测试", "Direct3D 12", "d3d12 -> VKD3D -> 应用缩放器", "Flip-Discard（垂直同步）", H_DX12, 0, true},
 };
 static const Test kTools[] = {
     {"GPU 信息", "GPU Info", nullptr, nullptr, H_TOOL, 0, true},
@@ -1140,6 +1142,7 @@ static const Group *sel_group_and_index(const Test *t, const char *group, int *l
 
 static int cube_scene_for(const Test *t, const char *group, int *draws_out) {
     *draws_out = 0;
+    if (t && t->tool) return -1;  // tools (incl. the NPU Upscaler Test) have no embedded scene
     int li = 0;
     const Group *grp = sel_group_and_index(t, group, &li);
     if (!grp) return -1;
@@ -1148,8 +1151,8 @@ static int cube_scene_for(const Test *t, const char *group, int *draws_out) {
     static const int dx11_draws[14] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 256, 512, 1024, 2048};
     // Showcase Demos (14 rows).
     static const int demo_map[14] = {28, 29, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18};
-    // Scaling Tests (8 rows).
-    static const int scale_map[8] = {22, 23, 24, 25, 26, 27, 21, 30};
+    // Scaling Tests (9 rows; the last, NPU Upscaler Test, is a tool row).
+    static const int scale_map[9] = {22, 23, 24, 25, 26, 27, 21, 30, -1};
     if (grp->items == kScenes) { *draws_out = dx11_draws[li]; return dx11_map[li]; }
     if (grp->items == kDemos) return demo_map[li];
     if (grp->items == kScaling) return scale_map[li];
@@ -3060,12 +3063,68 @@ static void draw_cursor_pane(ImVec2 o, float w, float h) {
     ImGui::EndChild();
 }
 
+// NPU Upscaler Test: opens --cube dx12 --scene npu as a second process of this exe.
+static char g_npu_msg[96] = "";
+static int g_npu_quality = 2;  // 0 quality, 1 balanced, 2 performance, 3 ultra
+
+static void launch_npu_test() {
+    static const char *qn[4] = {"quality", "balanced", "performance", "ultra"};
+    char exe[MAX_PATH];
+    if (!GetModuleFileNameA(nullptr, exe, MAX_PATH)) return;
+    char cmd[MAX_PATH + 64];
+    snprintf(cmd, sizeof(cmd), "\"%s\" --cube dx12 --scene npu --quality %s", exe, qn[g_npu_quality & 3]);
+    STARTUPINFOA si;
+    ZeroMemory(&si, sizeof(si));
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi;
+    ZeroMemory(&pi, sizeof(pi));
+    g_fullscreen = false;  // the fullscreen shell is topmost and would cover the test
+    if (CreateProcessA(nullptr, cmd, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        snprintf(g_npu_msg, sizeof(g_npu_msg), "已打开。空格暂停，Esc 关闭测试。");
+        aio_diag_log("npu upscaler test: started");
+    } else {
+        snprintf(g_npu_msg, sizeof(g_npu_msg), "启动失败（错误码 %lu）。", GetLastError());
+    }
+}
+
+static void draw_npu_pane(ImVec2 o, float w, float h) {
+    static const char *qlabel[4] = {"质量", "均衡", "性能", "极致"};
+    static const char *qid[4] = {"##npuq0", "##npuq1", "##npuq2", "##npuq3"};
+    ImGui::SetCursorScreenPos(o);
+    ImGui::BeginChild("##npupane", ImVec2(w, h), false, ImGuiWindowFlags_NoBackground);
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    ImVec2 base = ImGui::GetCursorScreenPos();
+    float x0 = base.x + 20.0f, y0 = base.y + 14.0f;
+    dp_header(dl, ImVec2(x0, y0), "NPU 缩放器测试");
+    for (int i = 0; i < 4; i++) {
+        if (screen_button(qid[i], ImVec2(x0 + (float)i * 112.0f, y0 + 22.0f), ImVec2(104, 26), qlabel[i],
+                          g_npu_quality == i))
+            g_npu_quality = i;
+    }
+    if (screen_button("##npuopen", ImVec2(x0, y0 + 58.0f), ImVec2(200, 26), "打开 NPU 缩放器测试", true))
+        launch_npu_test();
+    text_at(dl, g_mono_sm, 11.0f, ImVec2(x0, y0 + 98.0f), PAL.scrMuted,
+            "动态立体场景先以低分辨率绘制，再交给应用内缩放器放大（NPU 上运行 FSR 4）。");
+    text_at(dl, g_mono_sm, 11.0f, ImVec2(x0, y0 + 116.0f), PAL.scrMuted,
+            "请先在 Bannerlator 或 DroidDeck 中为本程序开启内置缩放器；");
+    text_at(dl, g_mono_sm, 11.0f, ImVec2(x0, y0 + 134.0f), PAL.scrMuted,
+            "未开启时只做普通拉伸，便于对比开启和关闭的效果。");
+    text_at(dl, g_mono_sm, 11.0f, ImVec2(x0, y0 + 158.0f), PAL.scrMuted,
+            "命令行：--cube dx12 --scene npu [--quality q|b|p|u] [--window] [--bench 15]");
+    if (g_npu_msg[0]) text_at(dl, g_mono_sm, 11.0f, ImVec2(x0, y0 + 182.0f), PAL.scrText, g_npu_msg);
+    ImGui::Dummy(ImVec2(w - 40.0f, 210.0f));
+    ImGui::EndChild();
+}
+
 static void draw_tool_pane(ImVec2 o, float w, float h) {
-    // 工具页按显示名分发，名字必须和 kTools/kDisplay 里的中文标签一致。
+    // 工具页按显示名分发，名字必须和 kTools/kDisplay/kScaling 里的中文标签一致。
     if (strcmp(g_sel->name, "GPU 信息") == 0) draw_gpu_pane(o, w, h);
     else if (strcmp(g_sel->name, "基准测试") == 0) draw_bench_pane(o, w, h);
     else if (strcmp(g_sel->name, "磁盘测速") == 0) draw_disk_pane(o, w, h);
     else if (strcmp(g_sel->name, "光标测试") == 0) draw_cursor_pane(o, w, h);
+    else if (strcmp(g_sel->name, "NPU 缩放器测试") == 0) draw_npu_pane(o, w, h);
 }
 
 // Compact progress overlay drawn OVER the live bench render in the viewport while a

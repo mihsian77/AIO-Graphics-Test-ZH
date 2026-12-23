@@ -11,13 +11,14 @@ GPU 信息查看和基准测试，不需要额外装任何东西。
 
 到 [Releases](https://github.com/mihsian77/AIO-Graphics-Test-ZH/releases) 页面下载最新的
 `AIO-Graphics-Test-CN-64bit.exe`（或 32bit 版本），放进容器直接运行，不用安装。
-容器自带的 `vulkan-1.dll` 就能用。
+容器自带的 `vulkan-1.dll` 就能用。NPU 缩放器测试另需把 `amd_fidelityfx_dx12.dll`
+放在 64 位 exe 同目录。
 
 ## 和原版的区别
 
-本分支以上游某个早期版本为起点，现已并入上游 2.3.1 的功能（全屏、无人值守 `--sweep`、
-Vulkan 呈现模式回退、Upscaler 测试、Cursor 测试、窗口缩放期间重绘）。本仓库按自己的发布线发版，
-当前 `v2.3.4` 对应上游 2.3.1 的功能集，另加下面的汉化和修复；往后两边的版本号不保证一一对应。
+本分支以上游某个早期版本为起点，现已并入上游 2.4.0 的功能（全屏、无人值守 `--sweep`、
+Vulkan 呈现模式回退、Upscaler 测试、NPU Upscaler 测试、Cursor 测试、窗口缩放期间重绘、
+D3D8 在新版 DXVK 下的修复）。本仓库按自己的发布线发版，版本号与上游不保证一一对应。
 
 - 界面、测试名、HDR 诊断面板、磁盘测速页、GPU 信息页汉化（程序内部报告文本仍是英文，界面上不展示）
 - 嵌入 Noto Sans CJK 中文字体子集，不依赖容器里有没有中文字体，不会出现问号乱码
@@ -53,6 +54,15 @@ Vulkan 呈现模式回退、Upscaler 测试、Cursor 测试、窗口缩放期间
 
 **缩放测试**：组合测试卡、区域板、分辨率楔形、线条对角线、棋盘格、硬边、色带等。
 
+**NPU 缩放器测试**：缩放测试 → NPU 缩放器测试（或 `--cube dx12 --scene npu`），D3D12 场景先以低于
+窗口尺寸的分辨率绘制，带深度、运动矢量和相机抖动，再通过 AMD FidelityFX API 交给 Bannerlator /
+DroidDeck 的内置缩放器（如 NPU 上的 FSR 4）放大。未开启或没有缩放器时只做普通拉伸，方便对比
+开启前后的画面。支持 `--quality quality|balanced|performance|ultra`（默认 performance）、
+`--window`（1280x720 窗口）、`--bench <秒>`；顶部状态行显示缩放器名称、渲染与输出分辨率、FPS 和
+放大耗时，空格暂停、Esc 关闭。计时运行会写入 `AIO Results\Benchmark\AIO-Graphics-Test_npu_upscaler.txt`。
+完整功能需要 64 位 exe 和同目录的 `amd_fidelityfx_dx12.dll`（自制占位 DLL，不是 AMD 文件）；
+32 位 exe 只能显示普通拉伸。
+
 **HDR 测试**：HDR10/scRGB/SDR 三种模式切换，亮度色块、PQ 渐变、色带对比、
 色域对比，数值面板里有完整的 DXGI 交换链和 Vulkan 表面诊断信息。
 
@@ -65,6 +75,7 @@ Vulkan 呈现模式回退、Upscaler 测试、Cursor 测试、窗口缩放期间
 - 真实闪存模式为了不把容器的 C: 盘写满，缓存清除文件封顶 2048 MB；设备 RAM 更大时读取数字可能偏高，写入数字始终准确
 - 内嵌字体的字符集只覆盖界面用到的文字，驱动或系统返回的字符串里如果有生僻汉字，可能显示成空白
 - 字体倍率固定 1.5 倍，不跟随容器 DPI 设置
+- NPU 缩放器测试的独立窗口标题和顶部状态条沿用 GDI 英文画法，避免缺少中文字体时显示成问号；主界面里的面板已是中文
 - `--classic` 旧版菜单走系统 GDI 字体，容器里没装中文字体时中文会显示成问号；默认界面不受影响（用的是内嵌字体）
 
 ## 命令行
@@ -75,6 +86,7 @@ Vulkan 呈现模式回退、Upscaler 测试、Cursor 测试、窗口缩放期间
 AIO-Graphics-Test-CN-64bit.exe vulkan
 AIO-Graphics-Test-CN-64bit.exe dx11 --scene spin
 AIO-Graphics-Test-CN-64bit.exe --force-gl
+AIO-Graphics-Test-CN-64bit.exe --cube dx12 --scene npu --quality performance --window
 ```
 
 ## 编译
@@ -102,6 +114,8 @@ python3 tools/gen_cjk_font.py \
 - `src/shell_imgui.cpp` — 主界面（ImGui shell、字体加载、窗口、测试列表、工具页）
 - `src/hdr_scene.cpp` — HDR 测试卡和数值诊断面板
 - `src/gpuinfo.c` — Vulkan / OpenGL 适配器信息查询
+- `src/cube_d3d12_npu.c` — NPU 缩放器测试（D3D12 场景 + FidelityFX API）
+- `tools/ffx-standin/` — `amd_fidelityfx_dx12.dll` 占位实现
 - `src/cpuinfo.c` — CPU 和内存信息（含 Box64 检测）
 - `src/font_cjk.inc`、`src/font_cjk_med.inc` — 嵌入的中文字体子集（正文 Regular / 标题 Medium，base85 + stb 压缩）
 - `tools/gen_cjk_font.py` — 字体子集化脚本
@@ -113,6 +127,9 @@ python3 tools/gen_cjk_font.py \
 基于 Khronos [Vulkan-Tools vkcube](https://github.com/KhronosGroup/Vulkan-Tools)（Apache-2.0），
 UI 用 [Dear ImGui](https://github.com/ocornut/imgui)，
 中文字体用 [Noto Sans CJK](https://fonts.google.com/noto/specimen/Noto+Sans+SC)。
+NPU 缩放器测试调用 [AMD FidelityFX API](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK)
+（结构体声明来自公开 API，不包含 AMD 文件）；应用侧接口参考
+[DroidDeck](https://github.com/Droid-Deck/DroidDeck) 的缩放器桥接实现。
 
 ## 许可证
 

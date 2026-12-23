@@ -8,6 +8,7 @@ on:
       - 'src/**'
       - 'cmake/**'
       - 'tools/cursor-test/**'
+      - 'tools/ffx-standin/**'
       # release.yml publishes the build of the tag commit and reads the notes
       # from that same tag, so a notes-only change still needs a build to
       # release from.
@@ -27,6 +28,9 @@ jobs:
             apt: gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
             out: AIO-Graphics-Test-CN-64bit.exe
             artifact: windows-64bit
+            artifact_paths: |
+              AIO-Graphics-Test-CN-64bit.exe
+              amd_fidelityfx_dx12.dll
             cflags: ''
           # 32-bit: loads the container's *x32* DXVK / VKD3D / ddraw DLL set -
           # the bitness almost every legacy DirectX (DX5/6/7/8/9) game runs as.
@@ -40,6 +44,7 @@ jobs:
             apt: gcc-mingw-w64-i686 g++-mingw-w64-i686
             out: AIO-Graphics-Test-CN-32bit.exe
             artifact: windows-32bit
+            artifact_paths: AIO-Graphics-Test-CN-32bit.exe
             cflags: -msse2 -mfpmath=sse
     name: build-${{ matrix.arch }}
     steps:
@@ -76,7 +81,7 @@ jobs:
 
       - name: Compile objects
         run: |
-          for f in cube gpuinfo cpuinfo menu bench hud disk cube_gl cube_d3d11 cube_d3d12 \
+          for f in cube gpuinfo cpuinfo menu bench hud disk cube_gl cube_d3d11 cube_d3d12 cube_d3d12_npu \
                    cube_d3d10 cube_d3d9 cube_d3d8 cube_ddraw watchdog; do
             # -mno-avx/-mno-avx2: the container's FEX/arm64ec x86 JIT can't execute
             # AVX; GCC otherwise emits AVX in the auto-vectorized/CRT-init paths,
@@ -170,7 +175,7 @@ jobs:
           # (core Wine DLLs) are the only extra static imports, pulled in by ImGui's
           # Win32 backend.
           ${{ matrix.prefix }}-g++ \
-            cube.o gpuinfo.o cpuinfo.o menu.o bench.o hud.o disk.o cube_gl.o cube_d3d11.o cube_d3d12.o \
+            cube.o gpuinfo.o cpuinfo.o menu.o bench.o hud.o disk.o cube_gl.o cube_d3d11.o cube_d3d12.o cube_d3d12_npu.o \
             cube_d3d10.o cube_d3d9.o cube_d3d8.o cube_ddraw.o watchdog.o cursortest.o app_res.o \
             imgui.o imgui_draw.o imgui_tables.o imgui_widgets.o \
             imgui_impl_dx11.o imgui_impl_opengl3.o imgui_impl_win32.o shell_imgui.o hdr_scene.o \
@@ -181,11 +186,25 @@ jobs:
             -static-libstdc++ -static-libgcc
           file ${{ matrix.out }}
 
+      # Stand-in amd_fidelityfx_dx12.dll for the NPU Upscaler Test (64-bit only: the
+      # Bannerlator / DroidDeck upscaler bridges that replace it are 64-bit).
+      - name: Build amd_fidelityfx_dx12.dll stand-in
+        if: matrix.arch == 'x86_64'
+        run: |
+          ${{ matrix.prefix }}-gcc -shared -O2 -s -Wall -Wextra -Werror -mno-avx -mno-avx2 \
+            -o amd_fidelityfx_dx12.dll tools/ffx-standin/ffx_standin.c tools/ffx-standin/ffx_standin.def \
+            -Wl,--no-insert-timestamp
+          got="$(${{ matrix.prefix }}-objdump -p amd_fidelityfx_dx12.dll \
+            | sed -n '/Ordinal\/Name Pointer/,/^$/p' | awk '$NF ~ /^ffx/ {print $NF}' | sort | tr '\n' ' ')"
+          echo "exports: $got"
+          [ "$got" = "ffxConfigure ffxCreateContext ffxDestroyContext ffxDispatch ffxQuery " ] \
+            || { echo "amd_fidelityfx_dx12.dll export list differs"; exit 1; }
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: AIO-Graphics-Test-${{ matrix.artifact }}
-          path: ${{ matrix.out }}
+          path: ${{ matrix.artifact_paths }}
 
       # CursorTest (tools/cursor-test): a separate small 64-bit exe, built here so one
       # run carries every exe a release publishes.
