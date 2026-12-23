@@ -4,10 +4,11 @@ name: Release (publish the CI-built exes)
 # tagged commit, entirely on GitHub's side: nothing is uploaded from a device. Push
 # the tag first (e.g. v2.3.4), then dispatch this with the tag, the title and the
 # notes file. The tag must point at a commit build-windows.yml has run for; that
-# workflow triggers on src/, cmake/, tools/cursor-test/, docs/releases/ and its own
-# file, so a commit touching only other paths has no build to publish. The assets
-# keep the names every v2 release used: AIO-Graphics-Test-CN-32bit.exe and
-# AIO-Graphics-Test-CN-64bit.exe, plus CursorTest.exe since 2.3.1.
+# workflow triggers on src/, cmake/, tools/cursor-test/, tools/ffx-standin/,
+# docs/releases/ and its own file, so a commit touching only other paths has no
+# build to publish. The assets keep the names every v2 release used:
+# AIO-Graphics-Test-CN-32bit.exe and AIO-Graphics-Test-CN-64bit.exe, plus
+# CursorTest.exe since 2.3.1 and amd_fidelityfx_dx12.dll since 2.4.0 (64-bit only).
 
 on:
   workflow_dispatch:
