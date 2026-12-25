@@ -1,4 +1,4 @@
-name: Release (publish the CI-built exes)
+name: Release (publish the CI-built bundle)
 
 # Publishes a GitHub release from the EXACT exes build-windows.yml built for the
 # tagged commit, entirely on GitHub's side: nothing is uploaded from a device. Push
@@ -6,13 +6,10 @@ name: Release (publish the CI-built exes)
 # notes file. The tag must point at a commit build-windows.yml has run for; that
 # workflow triggers on src/, cmake/, tools/cursor-test/, tools/ffx-standin/,
 # docs/releases/ and its own file, so a commit touching only other paths has no
-# build to publish. The assets keep the names every v2 release used:
-# AIO-Graphics-Test-CN-32bit.exe and AIO-Graphics-Test-CN-64bit.exe, plus
-# CursorTest.exe since 2.3.1 and amd_fidelityfx_dx12.dll since 2.4.0 (64-bit only).
-# Since 2.5.0 the release also ships an AIO-Graphics-Test-CN-<tag>.zip bundle:
-# the four runtime files plus 使用说明.txt under one folder, as the primary
-# download. GitHub strips non-ASCII characters from release asset names, so the
-# asset uses the ASCII name while the folder inside the zip stays Chinese.
+# build to publish. The release carries only an AIO-Graphics-Test-CN-<tag>.zip
+# bundle: the four runtime files plus 使用说明.txt under one folder. GitHub
+# strips non-ASCII characters from release asset names, so the asset uses the
+# ASCII name while the folder inside the zip stays Chinese.
 
 on:
   workflow_dispatch:
@@ -156,24 +153,22 @@ jobs:
         run: |
           set -euo pipefail
           bundle="out/AIO-Graphics-Test-CN-${TAG}.zip"
+          expected="AIO-Graphics-Test-CN-${TAG}.zip"
           if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
-            # Drop any bundle asset left under an older/sanitized name (GitHub
-            # strips non-ASCII characters from release asset filenames).
+            # A re-run: replace the bundle first, then drop every other asset so
+            # the release only carries the bundle (old exes, malformed names).
+            gh release upload "$TAG" -R "$REPO" "$bundle" --clobber
             gh api "repos/$REPO/releases/tags/$TAG" \
-              --jq '.assets[] | select(.name | endswith(".zip")) | "\(.id) \(.name)"' |
+              --jq '.assets[] | "\(.id) \(.name)"' |
             while read -r id name; do
               [ -z "$id" ] && continue
-              [ "$name" = "AIO-Graphics-Test-CN-${TAG}.zip" ] && continue
-              echo "deleting stale bundle asset $name ($id)"
+              [ "$name" = "$expected" ] && continue
+              echo "deleting stale release asset $name ($id)"
               gh api -X DELETE "repos/$REPO/releases/assets/$id"
             done
-            # A re-run: replace the assets and refresh title, notes and the Latest flag.
-            gh release upload "$TAG" -R "$REPO" \
-              "$bundle" out/AIO-Graphics-Test-CN-32bit.exe out/AIO-Graphics-Test-CN-64bit.exe out/CursorTest.exe out/amd_fidelityfx_dx12.dll --clobber
             gh release edit "$TAG" -R "$REPO" --title "$TITLE" --notes-file "$NOTES" --latest
           else
-            gh release create "$TAG" -R "$REPO" \
-              "$bundle" out/AIO-Graphics-Test-CN-32bit.exe out/AIO-Graphics-Test-CN-64bit.exe out/CursorTest.exe out/amd_fidelityfx_dx12.dll \
+            gh release create "$TAG" -R "$REPO" "$bundle" \
               --verify-tag --title "$TITLE" --notes-file "$NOTES" --latest
           fi
 
@@ -183,11 +178,10 @@ jobs:
           RUN: ${{ steps.build.outputs.run }}
         run: |
           set -euo pipefail
-          gh release download "$TAG" -R "$REPO" -D check \
-            -p 'AIO-Graphics-Test-*bit.exe' -p 'CursorTest.exe' -p 'amd_fidelityfx_dx12.dll' \
-            -p 'AIO-Graphics-Test-CN-*.zip'
-          (cd check && sha256sum AIO-Graphics-Test-CN-32bit.exe AIO-Graphics-Test-CN-64bit.exe CursorTest.exe amd_fidelityfx_dx12.dll) > published.txt
-          diff sha256.txt published.txt || { echo "::error::published assets differ from build run $RUN"; exit 1; }
+          asset_count=$(gh api "repos/$REPO/releases/tags/$TAG" --jq '.assets | length')
+          [ "$asset_count" = "1" ] || { echo "::error::release should contain only the bundle, found $asset_count assets"; exit 1; }
+          gh release download "$TAG" -R "$REPO" -D check -p 'AIO-Graphics-Test-CN-*.zip'
+          (cd check && sha256sum "AIO-Graphics-Test-CN-${TAG}.zip") > published.txt
           python3 - <<'PY'
           import glob, hashlib, os, shutil, zipfile
           folder = "AIO图形测试中文版"
@@ -231,6 +225,6 @@ jobs:
             cat published.txt
             echo '```'
             echo
-            echo "Bundle: \`AIO-Graphics-Test-CN-$TAG.zip\` (4 runtime files + 使用说明.txt, verified)"
+            echo "Bundle: \`AIO-Graphics-Test-CN-$TAG.zip\` (only release asset, 4 runtime files + 使用说明.txt, verified)"
           } >> "$GITHUB_STEP_SUMMARY"
           cat published.txt

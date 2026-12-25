@@ -20,7 +20,7 @@ GPU 信息查看和基准测试，不需要额外安装运行库。
 - `CursorTest.exe`
 - `使用说明.txt`
 
-也可以继续单独下载这四个运行文件。容器自带的 `vulkan-1.dll` 就能用；NPU 缩放器测试需要
+Releases 页面只提供整合包这一个下载文件。容器自带的 `vulkan-1.dll` 就能用；NPU 缩放器测试需要
 64 位 exe 和同目录的 `amd_fidelityfx_dx12.dll`（自制占位 DLL，不是 AMD 文件）。
 
 ## 和原版区别
