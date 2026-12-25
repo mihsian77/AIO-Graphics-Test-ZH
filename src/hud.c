@@ -30,31 +30,31 @@ static LRESULT CALLBACK hud_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         SetTextColor(dc, RGB(0, 255, 128));
         RECT tr = rc;
         tr.left += 8;
-        DrawTextA(dc, g_hud_text, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        DrawTextW(dc, aio_gdi_wide(g_hud_text), -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         EndPaint(h, &ps);
         return 0;
     }
     if (m == WM_NCHITTEST) return HTTRANSPARENT;  // click-through
-    return DefWindowProcA(h, m, w, l);
+    return DefWindowProcW(h, m, w, l);
 }
 
 void aio_hud_create(HINSTANCE hinst) {
     static int reg = 0;
     if (!reg) {
-        WNDCLASSA wc;
+        WNDCLASSW wc;
         memset(&wc, 0, sizeof(wc));
         wc.lpfnWndProc = hud_proc;
         wc.hInstance = hinst;
-        wc.lpszClassName = "AIOHudOverlay";
-        RegisterClassA(&wc);
+        wc.lpszClassName = aio_gdi_wide("AIOHudOverlay");
+        RegisterClassW(&wc);
         reg = 1;
     }
     if (!g_hud_font)
-        g_hud_font = CreateFontA(20, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                                 OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
-                                 DEFAULT_PITCH | FF_SWISS, aio_gdi_font_face());
-    g_hud = CreateWindowExA(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-                            "AIOHudOverlay", "", WS_POPUP, 0, 0, 260, 32, NULL, NULL, hinst, NULL);
+        g_hud_font = aio_gdi_CreateFont(20, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                   OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
+                                   DEFAULT_PITCH | FF_SWISS, aio_gdi_font_face());
+    g_hud = aio_gdi_CreateWindowEx(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                                   "AIOHudOverlay", "", WS_POPUP, 0, 0, 260, 32, NULL, NULL, hinst, NULL);
 }
 
 void aio_hud_update(HWND render_window, const char *text) {
@@ -70,7 +70,8 @@ void aio_hud_update(HWND render_window, const char *text) {
     if (mdc) {
         HFONT old = g_hud_font ? (HFONT)SelectObject(mdc, g_hud_font) : NULL;
         SIZE sz;
-        if (GetTextExtentPoint32A(mdc, g_hud_text, (int)strlen(g_hud_text), &sz))
+        const wchar_t *wt = aio_gdi_wide(g_hud_text);
+        if (GetTextExtentPoint32W(mdc, wt, (int)wcslen(wt), &sz))
             w = sz.cx + 24;
         if (old) SelectObject(mdc, old);
         ReleaseDC(g_hud, mdc);

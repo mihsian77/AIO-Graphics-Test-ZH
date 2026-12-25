@@ -44,6 +44,7 @@
 #include "bench.h"
 #include "hr_text.h"
 #include "hud.h"
+#include "gdi_font.h"
 #include "watchdog.h"
 
 #define FRAME_COUNT 2
@@ -144,7 +145,7 @@ typedef uint32_t (*PFN_ffxDispatch)(void **context, const FfxHeader *desc);
 
 // FidelityFX quality modes 1..4 and their scale factors (the API's own table).
 static const float kRatio[4] = {1.5f, 1.7f, 2.0f, 3.0f};
-static const char *kQualityName[4] = {"Quality", "Balanced", "Performance", "Ultra performance"};
+static const char *kQualityName[4] = {"质量", "均衡", "性能", "超高性能"};
 
 int aio_npu_quality_from_name(const char *n) {
     if (!n) return -1;
@@ -179,7 +180,7 @@ static LRESULT CALLBACK npu_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         default:
             break;
     }
-    return DefWindowProcA(h, m, w, l);
+    return DefWindowProcW(h, m, w, l);
 }
 
 // ---------------------------------------------------------------- math (row-major, row vectors)
@@ -396,7 +397,7 @@ typedef HRESULT(WINAPI *PFN_D3D12SerializeRootSignature_)(const D3D12_ROOT_SIGNA
 typedef HRESULT(WINAPI *PFN_CreateDXGIFactory2_)(UINT, REFIID, void **);
 
 static void npu_fail_box(const char *msg) {
-    MessageBoxA(NULL, msg, "AIO 图形测试 - NPU 缩放器测试", MB_OK | MB_ICONERROR);
+    aio_gdi_MessageBox(NULL, msg, "AIO 图形测试 - NPU 缩放器测试", MB_OK | MB_ICONERROR);
 }
 
 static void npu_fail_box_hr(const char *msg, HRESULT hr) {
@@ -615,25 +616,25 @@ static void upscaler_close(Upscaler *u) {
 int aio_run_d3d12_npu(HINSTANCE hinst, int quality, int windowed) {
     if (quality < 0 || quality > 3) quality = 2;
     const char *cls = "AIONpuUpscaleTest";
-    WNDCLASSA wc;
+    WNDCLASSW wc;
     memset(&wc, 0, sizeof(wc));
     wc.style = CS_OWNDC;
     wc.lpfnWndProc = npu_wndproc;
     wc.hInstance = hinst;
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     wc.hIcon = LoadIconA(hinst, MAKEINTRESOURCEA(1));
-    wc.lpszClassName = cls;
-    RegisterClassA(&wc);
+    wc.lpszClassName = aio_gdi_wide(cls);
+    RegisterClassW(&wc);
     HWND hwnd;
     if (windowed) {
         RECT r = {0, 0, 1280, 720};
         AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-        hwnd = CreateWindowA(cls, "AIO 图形测试  -  NPU 缩放器测试",
+        hwnd = aio_gdi_CreateWindowA(cls, "AIO 图形测试  -  NPU 缩放器测试",
                              (WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX) | WS_VISIBLE,
                              CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, NULL,
                              NULL, hinst, NULL);
     } else {
-        hwnd = CreateWindowA(cls, "AIO 图形测试  -  NPU 缩放器测试", WS_POPUP | WS_VISIBLE, 0, 0,
+        hwnd = aio_gdi_CreateWindowA(cls, "AIO 图形测试  -  NPU 缩放器测试", WS_POPUP | WS_VISIBLE, 0, 0,
                              GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), NULL, NULL,
                              hinst, NULL);
     }
@@ -1014,13 +1015,13 @@ int aio_run_d3d12_npu(HINSTANCE hinst, int quality, int windowed) {
     g_quit = 0;
     g_pause_toggle = 0;
     while (!g_quit) {
-        while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
+        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) {
                 g_quit = 1;
                 break;
             }
             TranslateMessage(&msg);
-            DispatchMessage(&msg);
+            DispatchMessageW(&msg);
         }
         if (g_quit) break;
         if (g_pause_toggle) {
@@ -1288,12 +1289,12 @@ int aio_run_d3d12_npu(HINSTANCE hinst, int quality, int windowed) {
         char *res = aio_bench_finish("D3D12 NPU Upscaler", total);
         char info[256];
         if (failed)
-            snprintf(info, sizeof(info), "Upscaler: failed (code %u), plain stretch\n%s %dx%d -> %dx%d\n",
+            snprintf(info, sizeof(info), "缩放器：失败（代码 %u），使用普通拉伸\n%s %dx%d -> %dx%d\n",
                      failCode, kQualityName[quality], rw, rh, ow, oh);
         else
-            snprintf(info, sizeof(info), "Upscaler: %s%s\n%s %dx%d -> %dx%d, %s %.2f ms\n", up.name,
-                     up.ctx ? "" : ", plain stretch", kQualityName[quality], rw, rh, ow, oh,
-                     up.ctx ? "upscale" : "stretch", upMsShown);
+            snprintf(info, sizeof(info), "缩放器：%s%s\n%s %dx%d -> %dx%d，%s %.2f ms\n", up.name,
+                     up.ctx ? "" : "，普通拉伸", kQualityName[quality], rw, rh, ow, oh,
+                     up.ctx ? "放大" : "拉伸", upMsShown);
         char ipath[400];
         aio_results_path("Benchmark", "AIO-Graphics-Test_npu_upscaler.txt", ipath, sizeof(ipath));
         FILE *f = fopen(ipath, "w");

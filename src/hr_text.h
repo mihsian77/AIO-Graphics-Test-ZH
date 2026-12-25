@@ -6,6 +6,7 @@
 #define AIO_HR_TEXT_H
 
 #include <windows.h>
+#include "gdi_font.h"
 #include <stdio.h>
 
 #ifdef __cplusplus
@@ -61,9 +62,9 @@ static inline void aio_hr_text(HRESULT hr, char *out, size_t n) {
 static inline void aio_fail_box_hr(const char *title, const char *msg, HRESULT hr) {
     char code[64], text[768];
     aio_hr_text(hr, code, sizeof(code));
-    if (FAILED(hr)) snprintf(text, sizeof(text), "%s\n\nError code: %s", msg, code);
+    if (FAILED(hr)) snprintf(text, sizeof(text), "%s\n\n错误代码：%s", msg, code);
     else            snprintf(text, sizeof(text), "%s", msg);
-    MessageBoxA(NULL, text, title, MB_OK | MB_ICONERROR);
+    aio_gdi_MessageBox(NULL, text, title, MB_OK | MB_ICONERROR);
 }
 
 // FAILED() for the embedded backends' init: also remembers the failing code.

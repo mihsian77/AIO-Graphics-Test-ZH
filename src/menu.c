@@ -385,14 +385,14 @@ static void restore_cached_results(void) {
     for (int i = 0; i < g_cbtn_n; i++) {
         int ci = cache_find(g_cbtn_label[i]);
         if (ci < 0) continue;
-        if (g_cbtn_avg[i]) SetWindowTextA(g_cbtn_avg[i], g_cache[ci].avg);
-        if (g_cbtn_result[i]) SetWindowTextA(g_cbtn_result[i], g_cache[ci].mm);
+        if (g_cbtn_avg[i]) aio_gdi_SetWindowText(g_cbtn_avg[i], g_cache[ci].avg);
+        if (g_cbtn_result[i]) aio_gdi_SetWindowText(g_cbtn_result[i], g_cache[ci].mm);
         if (g_is_probe && i < 2) g_probe_avg[i] = g_cache[ci].avgF;
     }
     if (g_is_probe && g_verdict && g_probe_avg[0] > 0.0f && g_probe_avg[1] > 0.0f) {
         char v[160];
         probe_verdict(g_probe_avg[0], g_probe_avg[1], v, sizeof(v));
-        SetWindowTextA(g_verdict, v);
+        aio_gdi_SetWindowText(g_verdict, v);
     }
 }
 
@@ -460,22 +460,22 @@ static LRESULT CALLBACK edit_subproc(HWND e, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_NCPAINT || m == WM_VSCROLL || m == WM_MOUSEWHEEL || m == WM_KEYUP ||
         m == WM_LBUTTONUP || m == WM_NCMOUSEMOVE || m == WM_NCLBUTTONDOWN ||
         m == WM_NCLBUTTONUP || m == WM_NCMOUSELEAVE) {
-        LRESULT r = CallWindowProcA(g_edit_oldproc, e, m, w, l);
+        LRESULT r = CallWindowProcW(g_edit_oldproc, e, m, w, l);
         paint_dark_vscroll(e);  // overpaint the system scrollbar dark after it (re)draws on hover/drag
         return r;
     }
-    return CallWindowProcA(g_edit_oldproc, e, m, w, l);
+    return CallWindowProcW(g_edit_oldproc, e, m, w, l);
 }
 
 static HWND make_report_edit(HWND frame, const RECT *r, const char *text) {
-    HWND e = CreateWindowA("EDIT", "",
+    HWND e = aio_gdi_CreateWindowA("EDIT", "",
                            WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY,
                            r->left, r->top, r->right - r->left, r->bottom - r->top, frame, NULL,
                            g_hinst, NULL);
     SendMessage(e, EM_SETLIMITTEXT, 0, 0);
     if (g_mono_font) SendMessage(e, WM_SETFONT, (WPARAM)g_mono_font, TRUE);
-    if (text) SetWindowTextA(e, text);
-    WNDPROC old = (WNDPROC)SetWindowLongPtrA(e, GWLP_WNDPROC, (LONG_PTR)edit_subproc);
+    if (text) aio_gdi_SetWindowText(e, text);
+    WNDPROC old = (WNDPROC)SetWindowLongPtrW(e, GWLP_WNDPROC, (LONG_PTR)edit_subproc);
     if (!g_edit_oldproc) g_edit_oldproc = old;
     paint_dark_vscroll(e);  // dark scrollbar from the first frame (initial NC paint already ran light)
     return e;
@@ -498,22 +498,22 @@ static LRESULT CALLBACK help_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             DestroyWindow(h);
             return 0;
     }
-    return DefWindowProcA(h, m, w, l);
+    return DefWindowProcW(h, m, w, l);
 }
 
 static void show_help_popup(HWND owner, const char *title, const char *text) {
     static int registered = 0;
     const char *cls = "AIOHelpPopup";
     if (!registered) {
-        WNDCLASSA wc;
+        WNDCLASSW wc;
         ZeroMemory(&wc, sizeof(wc));
         wc.lpfnWndProc = help_wndproc;
         wc.hInstance = g_hinst;
         wc.hCursor = LoadCursor(NULL, IDC_ARROW);
         wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
-        wc.lpszClassName = cls;
-        if (!RegisterClassA(&wc)) {  // fall back to a (clipping) MessageBox
-            MessageBoxA(owner, text, title, MB_OK | MB_ICONINFORMATION);
+        wc.lpszClassName = aio_gdi_wide(cls);
+        if (!RegisterClassW(&wc)) {  // fall back to a (clipping) MessageBox
+            aio_gdi_MessageBox(owner, text, title, MB_OK | MB_ICONINFORMATION);
             return;
         }
         registered = 1;
@@ -527,22 +527,22 @@ static void show_help_popup(HWND owner, const char *title, const char *text) {
     if (w < 300) w = 300;
     if (hgt < 220) hgt = 220;
     int px = orc.left + (ow - w) / 2, py = orc.top + (oh - hgt) / 2;
-    HWND pop = CreateWindowExA(WS_EX_DLGMODALFRAME, cls, title,
+    HWND pop = aio_gdi_CreateWindowEx(WS_EX_DLGMODALFRAME, cls, title,
                                WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
                                px, py, w, hgt, owner, NULL, g_hinst, NULL);
     if (!pop) {
-        MessageBoxA(owner, text, title, MB_OK | MB_ICONINFORMATION);
+        aio_gdi_MessageBox(owner, text, title, MB_OK | MB_ICONINFORMATION);
         return;
     }
     RECT rc;
     GetClientRect(pop, &rc);
     // ES_MULTILINE without ES_AUTOHSCROLL word-wraps; WS_VSCROLL gives the scrollbar.
-    HWND edit = CreateWindowA("EDIT", "",
+    HWND edit = aio_gdi_CreateWindowA("EDIT", "",
                               WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY,
                               0, 0, rc.right, rc.bottom, pop, NULL, g_hinst, NULL);
     SendMessage(edit, EM_SETLIMITTEXT, 0, 0);
     if (g_ui_font) SendMessage(edit, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
-    if (text) SetWindowTextA(edit, text);
+    if (text) aio_gdi_SetWindowText(edit, text);
 }
 
 // GPU Info layout: two stacked panes (Vulkan on top, OpenGL below), each a
@@ -562,14 +562,14 @@ static void layout_gpuinfo(const RECT *cr) {
 
 static void show_gpuinfo(HWND frame) {
     destroy_content();
-    SetWindowTextA(g_header, "GPU 信息（Vulkan / OpenGL）");
+    aio_gdi_SetWindowText(g_header, "GPU 信息（Vulkan / OpenGL）");
 
     RECT cr;
     get_content_rect(frame, &cr);
 
-    g_cap_vk = CreateWindowA("STATIC", "Vulkan", WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 10, 10,
+    g_cap_vk = aio_gdi_CreateWindowA("STATIC", "Vulkan", WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 10, 10,
                              frame, NULL, g_hinst, NULL);
-    g_cap_gl = CreateWindowA("STATIC", "OpenGL", WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 10, 10,
+    g_cap_gl = aio_gdi_CreateWindowA("STATIC", "OpenGL", WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 10, 10,
                              frame, NULL, g_hinst, NULL);
     if (g_ui_font_bold) {
         SendMessage(g_cap_vk, WM_SETFONT, (WPARAM)g_ui_font_bold, TRUE);
@@ -588,10 +588,10 @@ static void show_gpuinfo(HWND frame) {
 
 static void show_placeholder(HWND frame, const char *title, const char *msg) {
     destroy_content();
-    SetWindowTextA(g_header, title);
+    aio_gdi_SetWindowText(g_header, title);
     RECT cr;
     get_content_rect(frame, &cr);
-    g_placeholder = CreateWindowA("STATIC", msg, WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left, cr.top,
+    g_placeholder = aio_gdi_CreateWindowA("STATIC", msg, WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left, cr.top,
                                   cr.right - cr.left, cr.bottom - cr.top, frame, NULL, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_placeholder, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
 }
@@ -602,7 +602,7 @@ static void update_disk_size_label(void) {
     if (!g_disk_size_label) return;
     char s[32];
     snprintf(s, sizeof(s), "文件大小（%d MB）：", g_disk_mb);
-    SetWindowTextA(g_disk_size_label, s);
+    aio_gdi_SetWindowText(g_disk_size_label, s);
 }
 
 // Called on the worker thread after each phase; hands a copy of the cumulative
@@ -632,21 +632,21 @@ static void disk_buttons_enable(int on) {
 
 static void show_disk(HWND frame) {
     destroy_content();
-    SetWindowTextA(g_header, "磁盘读写速度");
+    aio_gdi_SetWindowText(g_header, "磁盘读写速度");
     RECT cr;
     get_content_rect(frame, &cr);
     int x = cr.left, y = cr.top;
 
     // Row 1: size picker.
-    g_disk_size_label = CreateWindowA("STATIC", "", WS_CHILD | WS_VISIBLE | SS_LEFT, x, y + 5, 110, 20,
+    g_disk_size_label = aio_gdi_CreateWindowA("STATIC", "", WS_CHILD | WS_VISIBLE | SS_LEFT, x, y + 5, 160, 20,
                                       frame, NULL, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_disk_size_label, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
-    int bx = x + 116;
+    int bx = x + 166;
     for (int i = 0; i < 4; i++) {
         char lbl[16];
         snprintf(lbl, sizeof(lbl), "%d MB", kDiskSizes[i]);
         g_disk_size_btn[i] =
-            CreateWindowA("BUTTON", lbl, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, bx, y, 78, 26, frame,
+            aio_gdi_CreateWindowA("BUTTON", lbl, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, bx, y, 78, 26, frame,
                           (HMENU)(INT_PTR)(ID_DISK_SIZE_FIRST + i), g_hinst, NULL);
         if (g_ui_font) SendMessage(g_disk_size_btn[i], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
         bx += 86;
@@ -655,16 +655,16 @@ static void show_disk(HWND frame) {
     // Row 2: the two Run buttons. Quick = cached read; Real-Flash defeats the
     // page cache for a true storage figure.
     int y2 = y + 34;
-    g_disk_run = CreateWindowA("BUTTON", "快速测试", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, x, y2,
+    g_disk_run = aio_gdi_CreateWindowA("BUTTON", "快速测试", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, x, y2,
                                120, 26, frame, (HMENU)(INT_PTR)ID_DISK_RUN, g_hinst, NULL);
-    g_disk_run2 = CreateWindowA("BUTTON", "真实闪存读取", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_disk_run2 = aio_gdi_CreateWindowA("BUTTON", "真实闪存读取", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                                 x + 130, y2, 160, 26, frame, (HMENU)(INT_PTR)ID_DISK_RUN2, g_hinst,
                                 NULL);
     // Row 3: explainer + temp-file cleanup.
     int y3 = y2 + 32;
-    g_disk_help = CreateWindowA("BUTTON", "说明", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_disk_help = aio_gdi_CreateWindowA("BUTTON", "说明", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                                 x, y3, 120, 26, frame, (HMENU)(INT_PTR)ID_DISK_HELP, g_hinst, NULL);
-    g_disk_clean = CreateWindowA("BUTTON", "清理临时文件", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_disk_clean = aio_gdi_CreateWindowA("BUTTON", "清理临时文件", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                                  x + 130, y3, 160, 26, frame, (HMENU)(INT_PTR)ID_DISK_CLEAN, g_hinst,
                                  NULL);
     if (g_ui_font) {
@@ -748,16 +748,16 @@ static const char *bench_display_name(const char *label) {
 // A full-width benchmark row: a selection checkbox (label) + Avg + Min/Max labels.
 static void make_bench_top_row(HWND frame, int i, RECT *cr, int *py) {
     int y = *py;
-    g_cbtn[i] = CreateWindowA("BUTTON", g_cbtn_short[i], WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+    g_cbtn[i] = aio_gdi_CreateWindowA("BUTTON", g_cbtn_short[i], WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
                               cr->left, y + 2, 200, 22, frame, (HMENU)(INT_PTR)(ID_CHK_FIRST + i),
                               g_hinst, NULL);
     if (g_ui_font) SendMessage(g_cbtn[i], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
     SendMessage(g_cbtn[i], BM_SETCHECK, g_cbtn_sel[i] ? BST_CHECKED : BST_UNCHECKED, 0);
-    g_cbtn_avg[i] = CreateWindowA("STATIC", "", WS_CHILD | WS_VISIBLE | SS_LEFT, cr->left + 212, y + 6,
+    g_cbtn_avg[i] = aio_gdi_CreateWindowA("STATIC", "", WS_CHILD | WS_VISIBLE | SS_LEFT, cr->left + 212, y + 6,
                                   86, 24, frame, NULL, g_hinst, NULL);
     if (g_ui_font_bold) SendMessage(g_cbtn_avg[i], WM_SETFONT, (WPARAM)g_ui_font_bold, TRUE);
     g_cbtn_result[i] =
-        CreateWindowA("STATIC", "", WS_CHILD | WS_VISIBLE | SS_LEFT, cr->left + 300, y + 6,
+        aio_gdi_CreateWindowA("STATIC", "", WS_CHILD | WS_VISIBLE | SS_LEFT, cr->left + 300, y + 6,
                       (cr->right - (cr->left + 300)), 24, frame, NULL, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_cbtn_result[i], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
     *py = y + 34;
@@ -766,22 +766,22 @@ static void make_bench_top_row(HWND frame, int i, RECT *cr, int *py) {
 static void show_benchmark(HWND frame) {
     destroy_content();
     g_cb_bench = 1;  // these buttons run a benchmark and poll for a result file
-    SetWindowTextA(g_header, "性能测试");
+    aio_gdi_SetWindowText(g_header, "性能测试");
     RECT cr;
     get_content_rect(frame, &cr);
 
     g_bench_append = 1;  // rows get --bench <secs> [+ --vsync] appended at launch
-    g_placeholder = CreateWindowA(
+    g_placeholder = aio_gdi_CreateWindowA(
         "STATIC", "勾选要运行的测试，然后点击“运行所选”。", WS_CHILD | WS_VISIBLE | SS_LEFT,
         cr.left, cr.top, cr.right - cr.left - 330, 22, frame, NULL, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_placeholder, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
 
     // Top-right: open the Results screen, and run the selected rows sequentially.
-    g_results_btn = CreateWindowA("BUTTON", "性能测试结果", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_results_btn = aio_gdi_CreateWindowA("BUTTON", "性能测试结果", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                                   cr.right - 320, cr.top, 125, 32, frame,
                                   (HMENU)(INT_PTR)ID_SHOW_RESULTS, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_results_btn, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
-    g_run_all = CreateWindowA("BUTTON", "运行所选", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_run_all = aio_gdi_CreateWindowA("BUTTON", "运行所选", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                               cr.right - 190, cr.top, 190, 32, frame, (HMENU)(INT_PTR)ID_RUN_ALL,
                               g_hinst, NULL);
     if (g_ui_font) SendMessage(g_run_all, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
@@ -789,19 +789,19 @@ static void show_benchmark(HWND frame) {
     // Controls: benchmark length (15/30/45/60 s) + vsync toggle.
     char dl[32];
     snprintf(dl, sizeof(dl), "时长（%d 秒）：", g_bench_secs);
-    g_dur_label = CreateWindowA("STATIC", dl, WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left, cr.top + 50,
+    g_dur_label = aio_gdi_CreateWindowA("STATIC", dl, WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left, cr.top + 50,
                                 96, 22, frame, NULL, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_dur_label, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
     static const int durs[4] = {15, 30, 45, 60};
     for (int i = 0; i < 4; i++) {
         char db[8];
         snprintf(db, sizeof(db), "%ds", durs[i]);
-        g_dur_btn[i] = CreateWindowA("BUTTON", db, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        g_dur_btn[i] = aio_gdi_CreateWindowA("BUTTON", db, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                                      cr.left + 100 + i * 52, cr.top + 46, 48, 26, frame,
                                      (HMENU)(INT_PTR)(ID_DUR_FIRST + i), g_hinst, NULL);
         if (g_ui_font) SendMessage(g_dur_btn[i], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
     }
-    g_vsync_chk = CreateWindowA("BUTTON", "垂直同步", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+    g_vsync_chk = aio_gdi_CreateWindowA("BUTTON", "垂直同步", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
                                 cr.left + 100 + 4 * 52 + 24, cr.top + 48, 80, 22, frame,
                                 (HMENU)(INT_PTR)ID_VSYNC, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_vsync_chk, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
@@ -811,7 +811,7 @@ static void show_benchmark(HWND frame) {
     int all_sel = 1;
     for (int k = 0; k < N_BENCH_ROWS; k++)
         if (!g_cbtn_sel[k]) { all_sel = 0; break; }
-    g_selall_btn = CreateWindowA("BUTTON", all_sel ? "取消全选" : "全选",
+    g_selall_btn = aio_gdi_CreateWindowA("BUTTON", all_sel ? "取消全选" : "全选",
                                  WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, cr.right - 120, cr.top + 46,
                                  120, 26, frame, (HMENU)(INT_PTR)ID_SELECT_ALL, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_selall_btn, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
@@ -841,12 +841,12 @@ static void show_benchmark(HWND frame) {
     int allD = 1;
     for (int k = firstD; k < firstD + nD; k++)
         if (!g_cbtn_sel[k]) allD = 0;
-    g_d3d11_chk = CreateWindowA("BUTTON", "Direct3D 11", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+    g_d3d11_chk = aio_gdi_CreateWindowA("BUTTON", "Direct3D 11", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
                                 cr.left, y + 2, 150, 22, frame, (HMENU)(INT_PTR)ID_D3D11_HDR, g_hinst,
                                 NULL);
     if (g_ui_font) SendMessage(g_d3d11_chk, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
     SendMessage(g_d3d11_chk, BM_SETCHECK, allD ? BST_CHECKED : BST_UNCHECKED, 0);
-    g_d3d11_btn = CreateWindowA("BUTTON", g_d3d11_expanded ? "收起场景" : "展开场景",
+    g_d3d11_btn = aio_gdi_CreateWindowA("BUTTON", g_d3d11_expanded ? "收起场景" : "展开场景",
                                 WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, cr.left + 156, y, 110, 26, frame,
                                 (HMENU)(INT_PTR)ID_D3D11_EXPAND, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_d3d11_btn, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
@@ -866,7 +866,7 @@ static void show_benchmark(HWND frame) {
             int col = cell % 3, row = cell / 3;
             int cx = cr.left + 24 + col * 150, cy = y + row * 26;
             g_cbtn[idx] =
-                CreateWindowA("BUTTON", kBenchRows[idx].label, WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+                aio_gdi_CreateWindowA("BUTTON", kBenchRows[idx].label, WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
                               cx, cy, 145, 22, frame, (HMENU)(INT_PTR)(ID_CHK_FIRST + idx), g_hinst,
                               NULL);
             if (g_ui_font) SendMessage(g_cbtn[idx], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
@@ -876,13 +876,13 @@ static void show_benchmark(HWND frame) {
         y += ((cell + 2) / 3) * 26 + 6;
         if (firstDraw >= 0) {  // Draw Stress sub-checkboxes (which counts to run)
             static const char *counts[] = {"128", "256", "512", "1024", "2048"};
-            g_draw_label = CreateWindowA("STATIC", "绘制压力：", WS_CHILD | WS_VISIBLE | SS_LEFT,
+            g_draw_label = aio_gdi_CreateWindowA("STATIC", "绘制压力：", WS_CHILD | WS_VISIBLE | SS_LEFT,
                                          cr.left + 24, y + 2, 88, 22, frame, NULL, g_hinst, NULL);
             if (g_ui_font) SendMessage(g_draw_label, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
             int dx = cr.left + 116, ci = 0;
             for (int idx = firstDraw; idx < firstD + nD; idx++) {
                 if (!strstr(kBenchRows[idx].arg, "drawstress")) continue;
-                g_cbtn[idx] = CreateWindowA("BUTTON", counts[ci], WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+                g_cbtn[idx] = aio_gdi_CreateWindowA("BUTTON", counts[ci], WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
                                             dx, y, 66, 22, frame, (HMENU)(INT_PTR)(ID_CHK_FIRST + idx),
                                             g_hinst, NULL);
                 if (g_ui_font) SendMessage(g_cbtn[idx], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
@@ -903,13 +903,13 @@ static void make_result_row(HWND frame, RECT *cr, int *py, int i, const char *la
                             const char *avg, const char *mm) {
     int y = *py;
     g_cbtn_label[i] = label;
-    g_cbtn[i] = CreateWindowA("STATIC", label, WS_CHILD | WS_VISIBLE | SS_LEFT, cr->left, y, 220, 22,
+    g_cbtn[i] = aio_gdi_CreateWindowA("STATIC", label, WS_CHILD | WS_VISIBLE | SS_LEFT, cr->left, y, 220, 22,
                               frame, NULL, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_cbtn[i], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
-    g_cbtn_avg[i] = CreateWindowA("STATIC", avg, WS_CHILD | WS_VISIBLE | SS_LEFT, cr->left + 230, y, 90,
+    g_cbtn_avg[i] = aio_gdi_CreateWindowA("STATIC", avg, WS_CHILD | WS_VISIBLE | SS_LEFT, cr->left + 230, y, 90,
                                   22, frame, NULL, g_hinst, NULL);
     if (g_ui_font_bold) SendMessage(g_cbtn_avg[i], WM_SETFONT, (WPARAM)g_ui_font_bold, TRUE);
-    g_cbtn_result[i] = CreateWindowA("STATIC", mm, WS_CHILD | WS_VISIBLE | SS_LEFT, cr->left + 326, y,
+    g_cbtn_result[i] = aio_gdi_CreateWindowA("STATIC", mm, WS_CHILD | WS_VISIBLE | SS_LEFT, cr->left + 326, y,
                                      cr->right - (cr->left + 326), 22, frame, NULL, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_cbtn_result[i], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
     *py = y + 28;
@@ -920,17 +920,17 @@ static void make_result_row(HWND frame, RECT *cr, int *py, int i, const char *la
 static void show_bench_results(HWND frame) {
     destroy_content();
     g_cb_bench = 0;  // static results: no checkbox/sweep/poll logic
-    SetWindowTextA(g_header, "性能测试结果");
+    aio_gdi_SetWindowText(g_header, "性能测试结果");
     RECT cr;
     get_content_rect(frame, &cr);
     hist_load();
 
-    g_run_all = CreateWindowA("BUTTON", "< 返回性能测试", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_run_all = aio_gdi_CreateWindowA("BUTTON", "< 返回性能测试", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                               cr.right - 190, cr.top, 190, 32, frame, (HMENU)(INT_PTR)ID_RESULTS_BACK,
                               g_hinst, NULL);
     if (g_ui_font) SendMessage(g_run_all, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
 
-    g_placeholder = CreateWindowA(
+    g_placeholder = aio_gdi_CreateWindowA(
         "STATIC", "选择一次运行查看结果。逐帧数据在 AIO-Graphics-Test_bench.csv 中。",
         WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left, cr.top, cr.right - cr.left - 200, 22, frame, NULL,
         g_hinst, NULL);
@@ -938,14 +938,14 @@ static void show_bench_results(HWND frame) {
 
     // Run picker: "Current session" + each saved run, newest first.
     g_results_combo =
-        CreateWindowA("COMBOBOX", "", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL, cr.left,
+        aio_gdi_CreateWindowA("COMBOBOX", "", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL, cr.left,
                       cr.top + 30, 340, 260, frame, (HMENU)(INT_PTR)ID_RESULTS_COMBO, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_results_combo, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
-    SendMessageA(g_results_combo, CB_ADDSTRING, 0, (LPARAM) "当前会话（实时）");
+    aio_gdi_ComboAddString(g_results_combo, "当前会话（实时）");
     for (int r = g_hist_n - 1; r >= 0; r--) {
         char it[80];
         snprintf(it, sizeof(it), "%s   （%d 秒，%d 项测试）", g_hist[r].ts, g_hist[r].secs, g_hist[r].nrows);
-        SendMessageA(g_results_combo, CB_ADDSTRING, 0, (LPARAM)it);
+        aio_gdi_ComboAddString(g_results_combo, it);
     }
     if (g_results_sel < 0 || g_results_sel > g_hist_n) g_results_sel = 0;
     SendMessage(g_results_combo, CB_SETCURSEL, g_results_sel, 0);
@@ -971,7 +971,7 @@ static void show_bench_results(HWND frame) {
         }
     }
     if (g_cbtn_n == 0) {
-        g_verdict = CreateWindowA(
+        g_verdict = aio_gdi_CreateWindowA(
             "STATIC",
             g_results_sel == 0 ? "本次会话还没有运行测试。" : "（空记录）",
             WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left, y, cr.right - cr.left, 22, frame, NULL, g_hinst,
@@ -985,11 +985,11 @@ static void show_bench_results(HWND frame) {
 static void show_dx11_scenes(HWND frame) {
     destroy_content();
     g_cb_bench = 0;  // launch-only buttons
-    SetWindowTextA(g_header, "立方体 - Direct3D 11（DXVK）");
+    aio_gdi_SetWindowText(g_header, "立方体 - Direct3D 11（DXVK）");
     RECT cr;
     get_content_rect(frame, &cr);
 
-    g_placeholder = CreateWindowA(
+    g_placeholder = aio_gdi_CreateWindowA(
         "STATIC",
         "Direct3D 11 测试套件（测试 DXVK 路径）。每个测试在新窗口中打开，\n"
         "菜单保留在这里。在测试窗口中按 Esc 关闭。",
@@ -1029,14 +1029,14 @@ static void show_dx11_scenes(HWND frame) {
         g_cbtn_proc[i] = NULL;
         g_cbtn_result[i] = NULL;
         g_cbtn_avg[i] = NULL;
-        g_cbtn[i] = CreateWindowA("BUTTON", labels[i], WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        g_cbtn[i] = aio_gdi_CreateWindowA("BUTTON", labels[i], WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                                   cr.left + col * (colw + 12), y + row * rowh, colw, 30, frame,
                                   (HMENU)(INT_PTR)(ID_CB_FIRST + i), g_hinst, NULL);
         if (g_ui_font) SendMessage(g_cbtn[i], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
     }
     y += ((n_full + 1) / 2) * rowh + 10;
     // Draw stress: one "Draw stress:" label + the five draw counts on a single row.
-    g_draw_label = CreateWindowA("STATIC", "绘制压力：", WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left,
+    g_draw_label = aio_gdi_CreateWindowA("STATIC", "绘制压力：", WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left,
                                  y + 8, 96, 22, frame, NULL, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_draw_label, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
     int dx = cr.left + 100;
@@ -1046,19 +1046,19 @@ static void show_dx11_scenes(HWND frame) {
         g_cbtn_proc[i] = NULL;
         g_cbtn_result[i] = NULL;
         g_cbtn_avg[i] = NULL;
-        g_cbtn[i] = CreateWindowA("BUTTON", counts[i - n_full], WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        g_cbtn[i] = aio_gdi_CreateWindowA("BUTTON", counts[i - n_full], WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                                   dx, y, 62, 30, frame, (HMENU)(INT_PTR)(ID_CB_FIRST + i), g_hinst,
                                   NULL);
         if (g_ui_font) SendMessage(g_cbtn[i], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
         dx += 68;
     }
     // Link to the procedural demo-scene gallery.
-    g_run_all = CreateWindowA("BUTTON", "演示场景  >", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_run_all = aio_gdi_CreateWindowA("BUTTON", "演示场景  >", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                               cr.left, y + 44, 220, 32, frame, (HMENU)(INT_PTR)ID_DX11_DEMOS, g_hinst,
                               NULL);
     if (g_ui_font) SendMessage(g_run_all, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
     // Link to the scaling/upscaler torture-card gallery (compositor A/B tests).
-    g_run_all2 = CreateWindowA("BUTTON", "缩放测试  >", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_run_all2 = aio_gdi_CreateWindowA("BUTTON", "缩放测试  >", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                                cr.left, y + 80, 220, 32, frame, (HMENU)(INT_PTR)ID_DX11_SCALING,
                                g_hinst, NULL);
     if (g_ui_font) SendMessage(g_run_all2, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
@@ -1069,11 +1069,11 @@ static void show_dx11_scenes(HWND frame) {
 static void show_dx11_demos(HWND frame) {
     destroy_content();
     g_cb_bench = 0;
-    SetWindowTextA(g_header, "Direct3D 11 - 演示场景");
+    aio_gdi_SetWindowText(g_header, "Direct3D 11 - 演示场景");
     RECT cr;
     get_content_rect(frame, &cr);
 
-    g_placeholder = CreateWindowA(
+    g_placeholder = aio_gdi_CreateWindowA(
         "STATIC",
         "程序生成的展示场景（光线步进：反射、阴影、光照、运动物体）。\n"
         "每个场景在新窗口中打开，按 Esc 关闭。",
@@ -1107,13 +1107,13 @@ static void show_dx11_demos(HWND frame) {
         g_cbtn_proc[i] = NULL;
         g_cbtn_result[i] = NULL;
         g_cbtn_avg[i] = NULL;
-        g_cbtn[i] = CreateWindowA("BUTTON", labels[i], WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        g_cbtn[i] = aio_gdi_CreateWindowA("BUTTON", labels[i], WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                                   cr.left + col * (colw + 12), y + row * rowh, colw, 30, frame,
                                   (HMENU)(INT_PTR)(ID_CB_FIRST + i), g_hinst, NULL);
         if (g_ui_font) SendMessage(g_cbtn[i], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
     }
     y += ((g_cbtn_n + 1) / 2) * rowh + 12;
-    g_run_all = CreateWindowA("BUTTON", "<  返回 D3D11 测试", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_run_all = aio_gdi_CreateWindowA("BUTTON", "<  返回 D3D11 测试", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                               cr.left, y, 220, 32, frame, (HMENU)(INT_PTR)ID_DX11_BACK, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_run_all, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
 }
@@ -1127,11 +1127,11 @@ static void show_dx11_demos(HWND frame) {
 static void show_dx11_scaling(HWND frame) {
     destroy_content();
     g_cb_bench = 0;
-    SetWindowTextA(g_header, "Direct3D 11 - 缩放测试");
+    aio_gdi_SetWindowText(g_header, "Direct3D 11 - 缩放测试");
     RECT cr;
     get_content_rect(frame, &cr);
 
-    g_placeholder = CreateWindowA(
+    g_placeholder = aio_gdi_CreateWindowA(
         "STATIC",
         "缩放/放大测试卡——先把容器渲染分辨率调低，启动一张测试卡，\n"
         "再切换合成器的缩放模式对比。测试中按键：C 切换测试卡，\n"
@@ -1166,13 +1166,13 @@ static void show_dx11_scaling(HWND frame) {
         g_cbtn_proc[i] = NULL;
         g_cbtn_result[i] = NULL;
         g_cbtn_avg[i] = NULL;
-        g_cbtn[i] = CreateWindowA("BUTTON", labels[i], WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        g_cbtn[i] = aio_gdi_CreateWindowA("BUTTON", labels[i], WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                                   cr.left + col * (colw + 12), y + row * rowh, colw, 30, frame,
                                   (HMENU)(INT_PTR)(ID_CB_FIRST + i), g_hinst, NULL);
         if (g_ui_font) SendMessage(g_cbtn[i], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
     }
     y += ((g_cbtn_n + 1) / 2) * rowh + 12;
-    g_run_all = CreateWindowA("BUTTON", "<  返回 D3D11 测试", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_run_all = aio_gdi_CreateWindowA("BUTTON", "<  返回 D3D11 测试", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                               cr.left, y, 220, 32, frame, (HMENU)(INT_PTR)ID_DX11_SCALING_BACK, g_hinst,
                               NULL);
     if (g_ui_font) SendMessage(g_run_all, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
@@ -1182,11 +1182,11 @@ static void show_dx11_scaling(HWND frame) {
 static void show_vk_scenes(HWND frame) {
     destroy_content();
     g_cb_bench = 0;
-    SetWindowTextA(g_header, "立方体 - Vulkan（原生）");
+    aio_gdi_SetWindowText(g_header, "立方体 - Vulkan（原生）");
     RECT cr;
     get_content_rect(frame, &cr);
 
-    g_placeholder = CreateWindowA(
+    g_placeholder = aio_gdi_CreateWindowA(
         "STATIC",
         "原生 Vulkan 测试（不使用 DXVK）。每个测试在新窗口中打开，\n"
         "菜单保留在这里。在测试窗口中按 Esc 关闭。",
@@ -1205,7 +1205,7 @@ static void show_vk_scenes(HWND frame) {
         g_cbtn_proc[i] = NULL;
         g_cbtn_result[i] = NULL;
         g_cbtn_avg[i] = NULL;
-        g_cbtn[i] = CreateWindowA("BUTTON", labels[i], WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, cr.left,
+        g_cbtn[i] = aio_gdi_CreateWindowA("BUTTON", labels[i], WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, cr.left,
                                   y, 240, 34, frame, (HMENU)(INT_PTR)(ID_CB_FIRST + i), g_hinst, NULL);
         if (g_ui_font) SendMessage(g_cbtn[i], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
         y += 44;
@@ -1218,11 +1218,11 @@ static void show_vk_scenes(HWND frame) {
 static void show_ddraw_scenes(HWND frame) {
     destroy_content();
     g_cb_bench = 0;  // launch-only buttons
-    SetWindowTextA(g_header, "立方体 - DirectDraw（旧版 DX5/6/7）");
+    aio_gdi_SetWindowText(g_header, "立方体 - DirectDraw（旧版 DX5/6/7）");
     RECT cr;
     get_content_rect(frame, &cr);
 
-    g_placeholder = CreateWindowA(
+    g_placeholder = aio_gdi_CreateWindowA(
         "STATIC",
         "DirectDraw 是旧版 DX5/6/7 路径，DXVK 不处理它；这里实际测试的是\n"
         "Wine 的 ddraw -> wined3d -> OpenGL 栈（老游戏真正走的路径）。\n"
@@ -1241,7 +1241,7 @@ static void show_ddraw_scenes(HWND frame) {
         g_cbtn_proc[i] = NULL;
         g_cbtn_result[i] = NULL;
         g_cbtn_avg[i] = NULL;
-        g_cbtn[i] = CreateWindowA("BUTTON", labels[i], WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        g_cbtn[i] = aio_gdi_CreateWindowA("BUTTON", labels[i], WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                                   cr.left, y, 260, 34, frame, (HMENU)(INT_PTR)(ID_CB_FIRST + i),
                                   g_hinst, NULL);
         if (g_ui_font) SendMessage(g_cbtn[i], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
@@ -1257,11 +1257,11 @@ static void show_semaphore_probe(HWND frame) {
     g_cb_bench = 1;
     g_is_probe = 1;
     g_probe_avg[0] = g_probe_avg[1] = 0.0f;
-    SetWindowTextA(g_header, "信号量探测（DXVK / Turnip）");
+    aio_gdi_SetWindowText(g_header, "信号量探测（DXVK / Turnip）");
     RECT cr;
     get_content_rect(frame, &cr);
 
-    g_placeholder = CreateWindowA(
+    g_placeholder = aio_gdi_CreateWindowA(
         "STATIC",
         "对实例化 D3D11 立方体（较重的 DXVK 负载）测试两次：时间线信号量\n"
         "对比二进制信号量。在 Turnip-kgsl 上，时间线路径可能串行化完成线程，\n"
@@ -1281,21 +1281,21 @@ static void show_semaphore_probe(HWND frame) {
         g_cbtn_arg[i] = args[i];
         g_cbtn_label[i] = apilabels[i];
         g_cbtn_proc[i] = NULL;
-        g_cbtn[i] = CreateWindowA("BUTTON", labels[i], WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        g_cbtn[i] = aio_gdi_CreateWindowA("BUTTON", labels[i], WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                                   cr.left, y, 220, 32, frame, (HMENU)(INT_PTR)(ID_CB_FIRST + i),
                                   g_hinst, NULL);
         if (g_ui_font) SendMessage(g_cbtn[i], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
-        g_cbtn_avg[i] = CreateWindowA("STATIC", "", WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left + 232,
+        g_cbtn_avg[i] = aio_gdi_CreateWindowA("STATIC", "", WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left + 232,
                                       y + 6, 86, 24, frame, NULL, g_hinst, NULL);
         if (g_ui_font_bold) SendMessage(g_cbtn_avg[i], WM_SETFONT, (WPARAM)g_ui_font_bold, TRUE);
         g_cbtn_result[i] =
-            CreateWindowA("STATIC", "", WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left + 320, y + 6,
+            aio_gdi_CreateWindowA("STATIC", "", WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left + 320, y + 6,
                           (cr.right - (cr.left + 320)), 24, frame, NULL, g_hinst, NULL);
         if (g_ui_font) SendMessage(g_cbtn_result[i], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
         y += 40;
     }
     // Verdict line (filled once both runs finish).
-    g_verdict = CreateWindowA("STATIC", "运行两项后，这里会显示判断结果。",
+    g_verdict = aio_gdi_CreateWindowA("STATIC", "运行两项后，这里会显示判断结果。",
                               WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left, y + 8,
                               cr.right - cr.left, 48, frame, NULL, g_hinst, NULL);
     if (g_ui_font_bold) SendMessage(g_verdict, WM_SETFONT, (WPARAM)g_ui_font_bold, TRUE);
@@ -1382,8 +1382,8 @@ static void launch_bench_row(HWND frame, int i) {
     else  // probe view: args already complete (--bench 15 --semaphore ...)
         snprintf(arg, sizeof(arg), "%s", g_cbtn_arg[i]);
     g_cbtn_proc[i] = launch_cube_window(arg);
-    if (g_cbtn_avg[i]) SetWindowTextA(g_cbtn_avg[i], "");
-    if (g_cbtn_result[i]) SetWindowTextA(g_cbtn_result[i], "运行中...");
+    if (g_cbtn_avg[i]) aio_gdi_SetWindowText(g_cbtn_avg[i], "");
+    if (g_cbtn_result[i]) aio_gdi_SetWindowText(g_cbtn_result[i], "运行中...");
     SetTimer(frame, 1, 500, NULL);
 }
 
@@ -1401,17 +1401,17 @@ static LRESULT CALLBACK btn_subproc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         HDC dc = BeginPaint(h, &ps);
         RECT rc;
         GetClientRect(h, &rc);
-        LONG_PTR style = GetWindowLongPtrA(h, GWL_STYLE);
+        LONG_PTR style = GetWindowLongPtrW(h, GWL_STYLE);
         UINT bt = (UINT)(style & 0x0F);
         int isCheck = (bt == BS_CHECKBOX || bt == BS_AUTOCHECKBOX || bt == BS_3STATE ||
                        bt == BS_AUTO3STATE || bt == BS_RADIOBUTTON || bt == BS_AUTORADIOBUTTON);
-        LRESULT bst = SendMessageA(h, BM_GETSTATE, 0, 0);
+        LRESULT bst = SendMessageW(h, BM_GETSTATE, 0, 0);
         int pushed = (bst & BST_PUSHED) != 0;
-        int checked = (SendMessageA(h, BM_GETCHECK, 0, 0) == BST_CHECKED);
+        int checked = (SendMessageW(h, BM_GETCHECK, 0, 0) == BST_CHECKED);
         int enabled = IsWindowEnabled(h);
-        char txt[256];
-        GetWindowTextA(h, txt, (int)sizeof(txt));
-        HFONT f = (HFONT)SendMessageA(h, WM_GETFONT, 0, 0);
+        wchar_t txt[256];
+        GetWindowTextW(h, txt, (int)(sizeof(txt) / sizeof(txt[0])));
+        HFONT f = (HFONT)SendMessageW(h, WM_GETFONT, 0, 0);
         HFONT of = f ? (HFONT)SelectObject(dc, f) : NULL;
         SetBkMode(dc, TRANSPARENT);
         COLORREF txtc = enabled ? DARK_TEXT : DARK_DIM;
@@ -1441,7 +1441,7 @@ static LRESULT CALLBACK btn_subproc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             SetTextColor(dc, txtc);
             RECT tr = rc;
             tr.left = bx + s + 6;
-            DrawTextA(dc, txt, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            DrawTextW(dc, txt, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         } else {
             COLORREF face = pushed ? RGB(34, 37, 44) : RGB(48, 52, 60);
             HBRUSH fb = CreateSolidBrush(face);
@@ -1460,22 +1460,22 @@ static LRESULT CALLBACK btn_subproc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 tr.left += 1;
                 tr.top += 1;
             }
-            DrawTextA(dc, txt, -1, &tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            DrawTextW(dc, txt, -1, &tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         }
         if (of) SelectObject(dc, of);
         EndPaint(h, &ps);
         return 0;
     }
-    return CallWindowProcA(g_btn_oldproc, h, msg, wp, lp);
+    return CallWindowProcW(g_btn_oldproc, h, msg, wp, lp);
 }
 
 static BOOL CALLBACK theme_btn_cb(HWND child, LPARAM lp) {
     (void)lp;
-    char cls[16];
-    GetClassNameA(child, cls, (int)sizeof(cls));
-    if (lstrcmpiA(cls, "Button") == 0 &&
-        (WNDPROC)GetWindowLongPtrA(child, GWLP_WNDPROC) != btn_subproc) {
-        WNDPROC old = (WNDPROC)SetWindowLongPtrA(child, GWLP_WNDPROC, (LONG_PTR)btn_subproc);
+    wchar_t cls[16];
+    GetClassNameW(child, cls, (int)(sizeof(cls) / sizeof(cls[0])));
+    if (lstrcmpiW(cls, L"Button") == 0 &&
+        (WNDPROC)GetWindowLongPtrW(child, GWLP_WNDPROC) != btn_subproc) {
+        WNDPROC old = (WNDPROC)SetWindowLongPtrW(child, GWLP_WNDPROC, (LONG_PTR)btn_subproc);
         if (!g_btn_oldproc) g_btn_oldproc = old;
     }
     return TRUE;
@@ -1569,23 +1569,23 @@ static LRESULT CALLBACK shell_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
     switch (msg) {
         case WM_CREATE: {
             for (int i = 0; i < NITEMS; i++) {
-                g_sidebar[i] = CreateWindowA("BUTTON", g_items[i].label,
+                g_sidebar[i] = aio_gdi_CreateWindowA("BUTTON", g_items[i].label,
                                              WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 6, 6 + i * 30,
                                              SB_W - 12, 26, hwnd, (HMENU)(INT_PTR)(ID_FIRST_BUTTON + i),
                                              g_hinst, NULL);
                 if (g_ui_font) SendMessage(g_sidebar[i], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
             }
-            g_header = CreateWindowA("STATIC", "AIO 图形测试中文版", WS_CHILD | WS_VISIBLE | SS_LEFT, SB_W + 10,
+            g_header = aio_gdi_CreateWindowA("STATIC", "AIO 图形测试中文版", WS_CHILD | WS_VISIBLE | SS_LEFT, SB_W + 10,
                                      8, 300, HEADER_H - 4, hwnd, NULL, g_hinst, NULL);
             if (g_header_font) SendMessage(g_header, WM_SETFONT, (WPARAM)g_header_font, TRUE);
             // Footnote ("Built with [heart] for the Emulation Community") + version.
-            g_foot_a = CreateWindowA("STATIC", FOOT_A, WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 10, 10,
+            g_foot_a = aio_gdi_CreateWindowA("STATIC", FOOT_A, WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 10, 10,
                                      hwnd, NULL, g_hinst, NULL);
             g_foot_heart = CreateWindowW(L"STATIC", L"\u2665", WS_CHILD | WS_VISIBLE | SS_CENTER, 0, 0,
                                          10, 10, hwnd, NULL, g_hinst, NULL);
-            g_foot_b = CreateWindowA("STATIC", FOOT_B, WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 10, 10,
+            g_foot_b = aio_gdi_CreateWindowA("STATIC", FOOT_B, WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 10, 10,
                                      hwnd, NULL, g_hinst, NULL);
-            g_version = CreateWindowA("STATIC", AIO_VERSION, WS_CHILD | WS_VISIBLE | SS_RIGHT, 0, 0,
+            g_version = aio_gdi_CreateWindowA("STATIC", AIO_VERSION, WS_CHILD | WS_VISIBLE | SS_RIGHT, 0, 0,
                                       10, 10, hwnd, NULL, g_hinst, NULL);
             if (g_ui_font) {
                 SendMessage(g_foot_a, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
@@ -1629,7 +1629,7 @@ static LRESULT CALLBACK shell_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                 if (g_dur_label) {
                     char dl[32];
                     snprintf(dl, sizeof(dl), "时长（%d 秒）：", g_bench_secs);
-                    SetWindowTextA(g_dur_label, dl);
+                    aio_gdi_SetWindowText(g_dur_label, dl);
                 }
                 return 0;
             }
@@ -1712,7 +1712,7 @@ static LRESULT CALLBACK shell_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                     g_disk_defeat = (id == ID_DISK_RUN2) ? 1 : 0;  // real-flash vs quick
                     disk_buttons_enable(FALSE);
                     if (g_disk_edit)
-                        SetWindowTextA(g_disk_edit,
+                        aio_gdi_SetWindowText(g_disk_edit,
                                        g_disk_defeat
                                            ? "正在运行真实闪存测速...\r\n\r\n"
                                              "先写入测试文件，再写入清缓存文件把它挤出内存，然后冷读。\r\n"
@@ -1724,7 +1724,7 @@ static LRESULT CALLBACK shell_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                         g_disk_running = 0;
                         disk_buttons_enable(TRUE);
                         if (g_disk_edit)
-                            SetWindowTextA(g_disk_edit, "无法启动测速线程。");
+                            aio_gdi_SetWindowText(g_disk_edit, "无法启动测速线程。");
                     }
                 }
                 return 0;
@@ -1736,7 +1736,7 @@ static LRESULT CALLBACK shell_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
             if (id == ID_DISK_CLEAN) {  // delete leftover temp files from an interrupted run
                 if (!g_disk_running) {
                     char *rep = aio_disk_cleanup();
-                    if (g_disk_edit && rep) SetWindowTextA(g_disk_edit, rep);
+                    if (g_disk_edit && rep) aio_gdi_SetWindowText(g_disk_edit, rep);
                     free(rep);
                 }
                 return 0;
@@ -1779,8 +1779,8 @@ static LRESULT CALLBACK shell_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                             avgtxt[0] = '\0';
                             snprintf(mmtxt, sizeof(mmtxt), "%s", buf);
                         }
-                        if (g_cbtn_avg[i]) SetWindowTextA(g_cbtn_avg[i], avgtxt);
-                        if (g_cbtn_result[i]) SetWindowTextA(g_cbtn_result[i], mmtxt);
+                        if (g_cbtn_avg[i]) aio_gdi_SetWindowText(g_cbtn_avg[i], avgtxt);
+                        if (g_cbtn_result[i]) aio_gdi_SetWindowText(g_cbtn_result[i], mmtxt);
                         // Cache the result so it survives switching content views.
                         if (a > 0.0f) cache_store(g_cbtn_label[i], a, avgtxt, mmtxt);
                         // During a Run-Selected sweep, log to the persisted history record.
@@ -1793,11 +1793,11 @@ static LRESULT CALLBACK shell_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                             if (tl > 0.0f && bn > 0.0f && g_verdict) {
                                 char vtxt[160];
                                 probe_verdict(tl, bn, vtxt, sizeof(vtxt));
-                                SetWindowTextA(g_verdict, vtxt);
+                                aio_gdi_SetWindowText(g_verdict, vtxt);
                             }
                         }
                     } else if (g_cbtn_result[i]) {
-                        SetWindowTextA(g_cbtn_result[i], "（无结果文件）");
+                        aio_gdi_SetWindowText(g_cbtn_result[i], "（无结果文件）");
                     }
                     // Run-Selected sweep: when the current row finishes, start the next.
                     if (g_sweep_active && g_run_pos < g_run_n && i == g_run_list[g_run_pos]) {
@@ -1814,14 +1814,14 @@ static LRESULT CALLBACK shell_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         case WM_APP_DISK_LINE: {  // live phase update from the disk worker
             char *t = (char *)lParam;
             if (t) {
-                if (g_disk_edit) SetWindowTextA(g_disk_edit, t);
+                if (g_disk_edit) aio_gdi_SetWindowText(g_disk_edit, t);
                 free(t);
             }
             return 0;
         }
         case WM_APP_DISK_DONE: {  // disk benchmark finished
             char *t = (char *)lParam;
-            if (g_disk_edit) SetWindowTextA(g_disk_edit, t ? t : "磁盘测速失败。");
+            if (g_disk_edit) aio_gdi_SetWindowText(g_disk_edit, t ? t : "磁盘测速失败。");
             if (t) free(t);
             if (g_disk_thread) {
                 CloseHandle(g_disk_thread);
@@ -1879,7 +1879,7 @@ static LRESULT CALLBACK shell_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         default:
             break;
     }
-    return DefWindowProcA(hwnd, msg, wParam, lParam);
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
 int aio_run_shell(HINSTANCE hInstance) {
@@ -1890,16 +1890,16 @@ int aio_run_shell(HINSTANCE hInstance) {
     icc.dwICC = ICC_TAB_CLASSES | ICC_STANDARD_CLASSES;
     InitCommonControlsEx(&icc);
 
-    g_ui_font = CreateFontA(15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+    g_ui_font = aio_gdi_CreateFont(15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
                             DEFAULT_PITCH | FF_SWISS, aio_gdi_font_face());
-    g_ui_font_bold = CreateFontA(15, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+    g_ui_font_bold = aio_gdi_CreateFont(15, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                  OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
                                  DEFAULT_PITCH | FF_SWISS, aio_gdi_font_face());
-    g_header_font = CreateFontA(18, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+    g_header_font = aio_gdi_CreateFont(18, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                 OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
                                 DEFAULT_PITCH | FF_SWISS, aio_gdi_font_face());
-    g_mono_font = CreateFontA(17, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+    g_mono_font = aio_gdi_CreateFont(17, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                               OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
                               FIXED_PITCH | FF_MODERN, aio_gdi_font_face());
 
@@ -1907,15 +1907,15 @@ int aio_run_shell(HINSTANCE hInstance) {
     g_br_ctl = CreateSolidBrush(DARK_CTL);
 
     const char *cls = "AIOGraphicsTestShell";
-    WNDCLASSA wc;
+    WNDCLASSW wc;
     memset(&wc, 0, sizeof(wc));
     wc.lpfnWndProc = shell_wndproc;
     wc.hInstance = hInstance;
     wc.hIcon = LoadIconA(hInstance, MAKEINTRESOURCEA(1));
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     wc.hbrBackground = g_br_bg;  // dark theme
-    wc.lpszClassName = cls;
-    RegisterClassA(&wc);
+    wc.lpszClassName = aio_gdi_wide(cls);
+    RegisterClassW(&wc);
 
     int w = 840, h = 800;  // tall enough for the full benchmark list (17 rows)
     int sx = (GetSystemMetrics(SM_CXSCREEN) - w) / 2;
@@ -1926,7 +1926,7 @@ int aio_run_shell(HINSTANCE hInstance) {
     // WS_EX_COMPOSITED double-buffers child painting: on a view rebuild the new
     // controls are composited off-screen and presented at once, so the brief
     // unpainted state (which Wine draws as black boxes) never reaches the screen.
-    HWND hwnd = CreateWindowExA(WS_EX_COMPOSITED, cls, "AIO 图形测试中文版",
+    HWND hwnd = aio_gdi_CreateWindowEx(WS_EX_COMPOSITED, cls, "AIO 图形测试中文版",
                                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, sx, sy, w, h, NULL, NULL,
                                 hInstance, NULL);
     if (!hwnd) return 1;

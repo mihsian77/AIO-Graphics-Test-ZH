@@ -12,6 +12,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdint.h>
+#include <string.h>
 #include <math.h>
 #include "gdi_font.h"
 
@@ -156,7 +157,7 @@ static HCURSOR cursor_for(int tile) {
 }
 
 static void text(HDC dc, int x, int y, const char *s) {
-    TextOutA(dc, x, y, s, lstrlenA(s));
+    aio_gdi_TextOut(dc, x, y, s, (int)strlen(s));
 }
 
 static void draw_gdi_strip(HDC dc, RECT strip) {
@@ -165,9 +166,9 @@ static void draw_gdi_strip(HDC dc, RECT strip) {
     DeleteObject(bg);
     SetBkMode(dc, TRANSPARENT);
 
-    HFONT title = CreateFontA(-16, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, aio_gdi_font_face());
-    HFONT body = CreateFontA(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, aio_gdi_font_face());
-    HFONT serif = CreateFontA(-20, 0, 0, 0, FW_NORMAL, TRUE, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, aio_gdi_font_face());
+    HFONT title = aio_gdi_CreateFont(-16, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, aio_gdi_font_face());
+    HFONT body = aio_gdi_CreateFont(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, aio_gdi_font_face());
+    HFONT serif = aio_gdi_CreateFont(-20, 0, 0, 0, FW_NORMAL, TRUE, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, aio_gdi_font_face());
 
     int x = strip.left + 12, y = strip.top + 8;
     SelectObject(dc, title);
@@ -245,8 +246,8 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         static const COLORREF tints[COLS * ROWS] = {
             RGB(70, 70, 80), RGB(200, 200, 205), RGB(40, 60, 50),
             RGB(60, 50, 70), RGB(90, 90, 90), RGB(50, 70, 90) };
-        HFONT big = CreateFontA(-18, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, aio_gdi_font_face());
-        HFONT small = CreateFontA(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, aio_gdi_font_face());
+        HFONT big = aio_gdi_CreateFont(-18, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, aio_gdi_font_face());
+        HFONT small = aio_gdi_CreateFont(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, aio_gdi_font_face());
         SetBkMode(dc, TRANSPARENT);
         for (int i = 0; i < COLS * ROWS; i++) {
             RECT r = tile_rect(hwnd, i);
@@ -258,10 +259,10 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             SetTextColor(dc, fg);
             RECT t = { r.left + 10, r.top + 8, r.right - 8, r.bottom - 8 };
             SelectObject(dc, big);
-            DrawTextA(dc, g_titles[i], -1, &t, DT_LEFT | DT_TOP | DT_WORDBREAK);
+            aio_gdi_DrawText(dc, g_titles[i], -1, &t, DT_LEFT | DT_TOP | DT_WORDBREAK);
             t.top += 30;
             SelectObject(dc, small);
-            DrawTextA(dc, g_expect[i], -1, &t, DT_LEFT | DT_TOP | DT_WORDBREAK);
+            aio_gdi_DrawText(dc, g_expect[i], -1, &t, DT_LEFT | DT_TOP | DT_WORDBREAK);
         }
         DeleteObject(big);
         DeleteObject(small);
@@ -278,7 +279,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         PostQuitMessage(0);
         return 0;
     }
-    return DefWindowProcA(hwnd, msg, wp, lp);
+    return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
 static int cursortest_main(HINSTANCE inst) {
@@ -290,23 +291,23 @@ static int cursortest_main(HINSTANCE inst) {
     g_cursors[4] = LoadCursor(NULL, IDC_ARROW);
     g_cursors[5] = NULL;
 
-    WNDCLASSA wc = {0};
+    WNDCLASSW wc = {0};
     wc.lpfnWndProc = wnd_proc;
     wc.hInstance = inst;
     wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
-    wc.lpszClassName = "CursorTest";
-    RegisterClassA(&wc);
+    wc.lpszClassName = aio_gdi_wide("CursorTest");
+    RegisterClassW(&wc);
 
-    HWND hwnd = CreateWindowA("CursorTest", "光标测试 - 把鼠标移到每个格子上查看效果（Esc 退出）",
+    HWND hwnd = aio_gdi_CreateWindowA("CursorTest", "光标测试 - 把鼠标移到每个格子上查看效果（Esc 退出）",
                               WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT,
                               1024, 680, NULL, NULL, inst, NULL);
     ShowWindow(hwnd, SW_MAXIMIZE);
     SetTimer(hwnd, ANIM_TIMER, 300, NULL);
 
     MSG m;
-    while (GetMessageA(&m, NULL, 0, 0) > 0) {
+    while (GetMessageW(&m, NULL, 0, 0) > 0) {
         TranslateMessage(&m);
-        DispatchMessageA(&m);
+        DispatchMessageW(&m);
     }
     return 0;
 }
