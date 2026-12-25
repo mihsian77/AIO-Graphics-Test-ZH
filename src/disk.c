@@ -56,7 +56,7 @@
 #define DISK_RAND_SZ  4096u                  // random read/write size: 4 KiB (CPDT smallBlock)
 #define DISK_RAND_SECS 7.0                    // CPDT runs each random test for a fixed 7 s window
 #define DISK_RAND_CAP (1u << 20)              // cap on shuffled unique positions (CPDT maxBlocksInTest)
-#define DISK_REPORT_CAP 2560                  // report buffer (room for a long path + notes)
+#define DISK_REPORT_CAP 4096                  // report buffer (room for a long path + notes)
 
 static double now_sec(LARGE_INTEGER freq) {
     LARGE_INTEGER c;
@@ -211,8 +211,8 @@ char *aio_disk_run_ex2(int size_mb, int defeat_cache, aio_disk_progress_fn progr
     void *buf = aligned_alloc_pages(DISK_BLOCK);
     if (!buf) {
         snprintf(report, DISK_REPORT_CAP,
-                 "Disk Read / Write Speed\r\n\r\nCould not allocate the I/O buffer.");
-        if (out) snprintf(out->err, sizeof(out->err), "Could not allocate the I/O buffer.");
+                 "磁盘读写速度\r\n\r\n无法分配 I/O 缓冲区。");
+        if (out) snprintf(out->err, sizeof(out->err), "无法分配 I/O 缓冲区。");
         return report;
     }
     // Fill with non-trivial data so compression / sparse-file optimisations can't
@@ -237,14 +237,14 @@ char *aio_disk_run_ex2(int size_mb, int defeat_cache, aio_disk_progress_fn progr
         HANDLE h = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
                                FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_WRITE_THROUGH, NULL);
         if (h == INVALID_HANDLE_VALUE) {
-            err = "Could not create the temp file (storage full or read-only?).";
+            err = "无法创建临时文件（存储空间不足或只读？）。";
         } else {
             double t0 = now_sec(freq);
             for (uint64_t b = 0; b < nblocks && !err; b++) {
                 if (prog && prog->cancel) { err = DISK_CANCELLED; break; }
                 DWORD wrote = 0;
                 if (!WriteFile(h, buf, DISK_BLOCK, &wrote, NULL) || wrote != DISK_BLOCK)
-                    err = "Write failed partway (storage full?).";
+                    err = "写入中途失败（存储空间不足？）。";
                 if ((b & 7) == 0) {
                     double el = now_sec(freq) - t0;
                     double mbps = el > 0.0 ? (double)((b + 1) * DISK_BLOCK) / 1e6 / el : 0.0;
@@ -266,15 +266,15 @@ char *aio_disk_run_ex2(int size_mb, int defeat_cache, aio_disk_progress_fn progr
     // Live update after the write phase.
     if (progress && !err) {
         snprintf(report, DISK_REPORT_CAP,
-                 "Disk Read / Write Speed\r\n"
+                 "磁盘读写速度\r\n"
                  "=======================\r\n\r\n"
-                 "Test file : %s\r\n"
-                 "File size : %u MiB   (block 4 MiB)\r\n\r\n"
-                 "Sequential write : %7.1f MB/s   (%.2f s)\r\n"
-                 "Sequential read  : %s\r\n",
+                 "测试文件 : %s\r\n"
+                 "文件大小 : %u MiB（块大小 4 MiB）\r\n\r\n"
+                 "顺序写入 : %7.1f MB/s   （%.2f 秒）\r\n"
+                 "顺序读取 : %s\r\n",
                  path, file_mib, write_mbps, t_write,
-                 (defeat_cache && buster_bytes > 0) ? "flushing cache, then cold reads..."
-                                                    : "reading...");
+                 (defeat_cache && buster_bytes > 0) ? "正在清空缓存，随后冷读..."
+                                                    : "读取中...");
         progress(user, report);
     }
 
@@ -301,14 +301,14 @@ char *aio_disk_run_ex2(int size_mb, int defeat_cache, aio_disk_progress_fn progr
             h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
                             FILE_FLAG_SEQUENTIAL_SCAN, NULL);
         if (h == INVALID_HANDLE_VALUE) {
-            err = "Could not reopen the temp file for reading.";
+            err = "无法重新打开临时文件进行读取。";
         } else {
             double t0 = now_sec(freq);
             for (uint64_t b = 0; b < nblocks && !err; b++) {
                 if (prog && prog->cancel) { err = DISK_CANCELLED; break; }
                 DWORD got = 0;
                 if (!ReadFile(h, buf, DISK_BLOCK, &got, NULL) || got != DISK_BLOCK)
-                    err = "Read failed partway.";
+                    err = "读取中途失败。";
                 if ((b & 7) == 0) {
                     double el = now_sec(freq) - t0;
                     double mbps = el > 0.0 ? (double)((b + 1) * DISK_BLOCK) / 1e6 / el : 0.0;
@@ -350,17 +350,17 @@ char *aio_disk_run_ex2(int size_mb, int defeat_cache, aio_disk_progress_fn progr
             uint64_t plan_n = 0;
             uint64_t *plan = make_shuffled_offsets(total / DISK_RAND_SZ, &plan_n);
             if (!plan) {
-                err = "Out of memory building the random-access plan.";
+                err = "内存不足，无法生成随机访问方案。";
             } else {
                 double t0 = now_sec(freq);
                 for (uint64_t i = 0; i < plan_n && !err; i++) {
                     if (prog && prog->cancel) { err = DISK_CANCELLED; break; }
                     LARGE_INTEGER li;
                     li.QuadPart = (LONGLONG)plan[i];
-                    if (!SetFilePointerEx(h, li, NULL, FILE_BEGIN)) { err = "Seek failed."; break; }
+                    if (!SetFilePointerEx(h, li, NULL, FILE_BEGIN)) { err = "定位失败。"; break; }
                     DWORD got = 0;
                     if (!ReadFile(h, buf, DISK_RAND_SZ, &got, NULL) || got != DISK_RAND_SZ) {
-                        err = "Random read failed."; break;
+                        err = "随机读取失败。"; break;
                     }
                     rand_ops++;
                     // CPDT-style fixed window: stop after 7 s (check every 256 ops).
@@ -405,17 +405,17 @@ char *aio_disk_run_ex2(int size_mb, int defeat_cache, aio_disk_progress_fn progr
             uint64_t plan_n = 0;
             uint64_t *plan = make_shuffled_offsets(total / DISK_RAND_SZ, &plan_n);
             if (!plan) {
-                err = "Out of memory building the random-access plan.";
+                err = "内存不足，无法生成随机访问方案。";
             } else {
                 double t0 = now_sec(freq);
                 for (uint64_t i = 0; i < plan_n && !err; i++) {
                     if (prog && prog->cancel) { err = DISK_CANCELLED; break; }
                     LARGE_INTEGER li;
                     li.QuadPart = (LONGLONG)plan[i];
-                    if (!SetFilePointerEx(h, li, NULL, FILE_BEGIN)) { err = "Seek failed."; break; }
+                    if (!SetFilePointerEx(h, li, NULL, FILE_BEGIN)) { err = "定位失败。"; break; }
                     DWORD wrote = 0;
                     if (!WriteFile(h, buf, DISK_RAND_SZ, &wrote, NULL) || wrote != DISK_RAND_SZ) {
-                        err = "Random write failed."; break;
+                        err = "随机写入失败。"; break;
                     }
                     FlushFileBuffers(h);  // commit THIS write before timing the next
                     randw_ops++;
@@ -451,45 +451,44 @@ char *aio_disk_run_ex2(int size_mb, int defeat_cache, aio_disk_progress_fn progr
 
     if (err) {
         snprintf(report, DISK_REPORT_CAP,
-                 "Disk Read / Write Speed\r\n"
+                 "磁盘读写速度\r\n"
                  "=======================\r\n\r\n"
-                 "Test file : %s\r\n\r\n"
-                 "ERROR: %s\r\n",
+                 "测试文件 : %s\r\n\r\n"
+                 "错误：%s\r\n",
                  path, err);
         if (out) snprintf(out->err, sizeof(out->err), "%s", err);
         return report;
     }
 
     // Build the per-mode footnote about read accuracy.
-    char note[768];
+    char note[1536];
     double ram_gb = (double)ram / (1024.0 * 1024.0 * 1024.0);
     if (defeat_cache) {
         if (buster_bytes > 0 && !buster_short)
             snprintf(note, sizeof(note),
-                     "Mode: real flash. Both reads ran cold - a %llu MiB cache-buster file\r\n"
-                     "(device RAM ~= %.1f GB) is written before EACH read to evict the test file\r\n"
-                     "from the OS page cache, so seq + random read reflect storage, not RAM.\r\n"
-                     "Random write is per-op flushed (committed-write speed).",
+                     "模式：真实闪存。两次读取都是冷读——每次读取前写入一个 %llu MiB 的\r\n"
+                     "清缓存文件（设备内存约 %.1f GB），把测试文件挤出系统页缓存，\r\n"
+                     "让顺序和随机读取都反映存储速度而不是内存速度。\r\n"
+                     "随机写入每次写完立即落盘（真实提交速度）。",
                      (unsigned long long)(buster_bytes / (1024 * 1024)), ram_gb);
         else if (buster_capped)
             snprintf(note, sizeof(note),
-                     "Mode: real flash (PARTIAL). The cache-buster is capped at 2048 MiB on purpose\r\n"
-                     "to keep the container's C: drive from filling up (device RAM ~= %.1f GB).\r\n"
-                     "With RAM this size the reads may still be partly cache-served, so treat\r\n"
-                     "read figures as a lower bound. Writes are always real.",
+                     "模式：真实闪存（部分生效）。为避免写满容器 C 盘，清缓存文件\r\n"
+                     "上限固定为 2048 MiB（设备内存约 %.1f GB）。内存这么大时读取\r\n"
+                     "仍可能有一部分来自缓存，请把读取数字当作下限。写入数字始终真实。",
                      ram_gb);
         else
             snprintf(note, sizeof(note),
-                     "Mode: real flash (PARTIAL). Not enough free space to write a full\r\n"
-                     "RAM-sized cache-buster (device RAM ~= %.1f GB), so the read may still be\r\n"
-                     "partly cached and reads higher than real flash. Free up space to fix this.",
+                     "模式：真实闪存（部分生效）。剩余空间不足以写入与内存等大的\r\n"
+                     "清缓存文件（设备内存约 %.1f GB），读取可能仍部分命中缓存而偏高。\r\n"
+                     "腾出一些存储空间即可改善。",
                      ram_gb);
     } else {
         snprintf(note, sizeof(note),
-                 "Mode: quick. The read passes are served from the OS page cache (the file\r\n"
-                 "was just written), so seq + random READ are RAM-fast, not real flash. Use\r\n"
-                 "the \"Real-Flash Read\" button for true read figures. (Both WRITES use\r\n"
-                 "write-through + flush, so they are always real.)");
+                 "模式：快速。读取阶段的数据来自系统页缓存（文件刚写完），\r\n"
+                 "顺序和随机读取都是内存速度，不是真实闪存速度。需要真实读取\r\n"
+                 "数字请用“真实闪存读取”按钮。（两种模式的写入都使用直写并落盘，\r\n"
+                 "始终真实。）");
     }
 
     // Storage-class estimate: from sequential write (always real) and, in
@@ -501,22 +500,22 @@ char *aio_disk_run_ex2(int size_mb, int defeat_cache, aio_disk_progress_fn progr
     const char *cls = disk_class_for(seq_signal);
 
     snprintf(report, DISK_REPORT_CAP,
-             "Disk Read / Write Speed\r\n"
+             "磁盘读写速度\r\n"
              "=======================\r\n\r\n"
-             "Test file : %s\r\n"
-             "File size : %u MiB   (block 4 MiB)\r\n\r\n"
-             "Sequential write : %7.1f MB/s   (%.2f s)\r\n"
-             "Sequential read  : %7.1f MB/s   (%.2f s)\r\n"
-             "Random 4K read   : %7.1f MB/s   (%.0f IOPS, %llu reads / %.1fs)\r\n"
-             "Random 4K write  : %7.1f MB/s   (%.0f IOPS, %llu writes / %.1fs)\r\n\r\n"
-             "Storage class    : ~ %s\r\n"
-             "                   (or better - in-container estimate%s)\r\n\r\n"
-             "Throughput is decimal MB/s (1,000,000 bytes). Random tests run a fixed\r\n"
-             "%.0f s over shuffled unique 4 KiB offsets (CPDT-matched).\r\n%s",
+             "测试文件 : %s\r\n"
+             "文件大小 : %u MiB（块大小 4 MiB）\r\n\r\n"
+             "顺序写入 : %7.1f MB/s   （%.2f 秒）\r\n"
+             "顺序读取 : %7.1f MB/s   （%.2f 秒）\r\n"
+             "随机 4K 读 : %7.1f MB/s   （%.0f IOPS，%llu 次读取 / %.1f 秒）\r\n"
+             "随机 4K 写 : %7.1f MB/s   （%.0f IOPS，%llu 次写入 / %.1f 秒）\r\n\r\n"
+             "存储等级 : ~ %s\r\n"
+             "           （或更好——容器内估算%s）\r\n\r\n"
+             "吞吐量使用十进制 MB/s（1,000,000 字节）。随机测试固定运行 %.0f 秒，\r\n"
+             "在打乱顺序的唯一 4 KiB 位置间读写（与 CPDT 方法一致）。\r\n%s",
              path, file_mib, write_mbps, t_write, read_mbps, t_read,
              rand_mbps, rand_iops, (unsigned long long)rand_ops, t_rand,
              randw_mbps, randw_iops, (unsigned long long)randw_ops, t_randw,
-             cls, defeat_cache ? "" : "; run Real-Flash Read for a read-based class",
+             cls, defeat_cache ? "" : "；改用真实闪存读取可获得基于读速的等级",
              DISK_RAND_SECS, note);
     if (prog) disk_prog(prog, AIO_DISK_PHASE_DONE, 1.0, 0.0, 1000, 0);
     if (out) {
@@ -564,18 +563,17 @@ char *aio_disk_cleanup(void) {
 
     if (deleted == 0)
         snprintf(report, 320,
-                 "Disk Read / Write Speed\r\n"
+                 "磁盘读写速度\r\n"
                  "=======================\r\n\r\n"
-                 "No leftover temp files found.\r\n\r\n"
-                 "A normal run already deletes its files automatically; this only\r\n"
-                 "matters if a run was interrupted (app closed mid-test).");
+                 "没有发现遗留的临时文件。\r\n\r\n"
+                 "正常结束的测试会自动删除文件；只有测试中途被中断（如关闭应用）\r\n"
+                 "才需要手动清理。");
     else
         snprintf(report, 320,
-                 "Disk Read / Write Speed\r\n"
+                 "磁盘读写速度\r\n"
                  "=======================\r\n\r\n"
-                 "Cleaned up %d leftover temp file%s - freed %.1f MiB.\r\n\r\n"
-                 "Folder: %s",
-                 deleted, deleted == 1 ? "" : "s",
-                 (double)freed / (1024.0 * 1024.0), dir);
+                 "已清理 %d 个遗留临时文件，释放 %.1f MiB。\r\n\r\n"
+                 "目录：%s",
+                 deleted, (double)freed / (1024.0 * 1024.0), dir);
     return report;
 }

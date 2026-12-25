@@ -4984,7 +4984,7 @@ int aio_run_d3d11_cube(HINSTANCE hinst, const char *scene_name) {
 
     if (g_win_hud) aio_hud_create(hinst);  // without it aio_hud_update is a no-op
     char hud0[96];
-    snprintf(hud0, sizeof(hud0), "%s  -  measuring...", api);
+    snprintf(hud0, sizeof(hud0), "%s  -  测量中...", api);
     aio_hud_update(hwnd, hud0);
 
     int bench_on = aio_bench_active();

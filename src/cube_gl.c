@@ -148,7 +148,7 @@ int aio_run_gl_cube(HINSTANCE hinst) {
     if (p_swap_interval) p_swap_interval(aio_vsync ? 1 : 0);
 
     aio_hud_create(hinst);
-    aio_hud_update(hwnd, "OpenGL  -  measuring...");
+    aio_hud_update(hwnd, "OpenGL  -  测量中...");
 
     int bench_on = aio_bench_active();
     LARGE_INTEGER qpf, start, prev;

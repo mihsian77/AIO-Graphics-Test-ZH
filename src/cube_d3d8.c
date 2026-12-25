@@ -250,7 +250,7 @@ int aio_run_d3d8_cube(HINSTANCE hinst) {
     build_cube(verts);
 
     aio_hud_create(hinst);
-    aio_hud_update(hwnd, "Direct3D 8  -  measuring...");
+    aio_hud_update(hwnd, "Direct3D 8  -  测量中...");
 
     int bench_on = aio_bench_active();
     LARGE_INTEGER qpf, start, prev;

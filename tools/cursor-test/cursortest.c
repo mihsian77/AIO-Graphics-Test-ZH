@@ -13,6 +13,7 @@
 #include <windows.h>
 #include <stdint.h>
 #include <math.h>
+#include "gdi_font.h"
 
 #define COLS 3
 #define ROWS 2
@@ -27,22 +28,22 @@ static int g_anim_frame;
 static int g_hover = -1;
 
 static const char *g_titles[COLS * ROWS] = {
-    "1. Colour quadrants (32x32)",
-    "2. Soft shadow / alpha (48x48)",
-    "3. Large rainbow (64x64)",
-    "4. Animated (changes every 0.3 s)",
-    "5. Standard Windows arrow",
-    "6. Hidden cursor",
+    "1. 彩色象限（32x32）",
+    "2. 柔和阴影 / 透明度（48x48）",
+    "3. 大号彩虹（64x64）",
+    "4. 动画光标（每 0.3 秒切换）",
+    "5. 标准 Windows 箭头",
+    "6. 隐藏光标",
 };
 static const char *g_expect[COLS * ROWS] = {
-    "Expect: RED top-left, GREEN top-right,\nBLUE bottom-left, YELLOW bottom-right.\n"
-    "Black and white = colour cursors not working.\nRed and blue swapped = channel order bug.",
-    "Expect: a white dot with a soft grey\nshadow fading out around it.\n"
-    "A hard black square or ring = alpha not working.",
-    "Expect: a smooth rainbow square,\nhot spot in the centre.",
-    "Expect: the cursor cycles red, orange,\nyellow, green, blue, purple.",
-    "Expect: the normal arrow, as before.",
-    "Expect: NO cursor while inside this tile.",
+    "预期：左上红色，右上绿色，\n左下蓝色，右下黄色。\n"
+    "黑白显示 = 彩色光标不工作。\n红蓝互换 = 通道顺序错误。",
+    "预期：一个白色圆点，周围有\n向外淡出的灰色柔和阴影。\n"
+    "出现硬边黑方块或黑环 = 透明度不工作。",
+    "预期：平滑的彩虹方块，\n热点在中心。",
+    "预期：光标循环显示红、橙、\n黄、绿、蓝、紫。",
+    "预期：和之前一样的普通箭头。",
+    "预期：光标移入此格时完全不显示。",
 };
 
 static uint32_t argb(int a, int r, int g, int b) {
@@ -164,20 +165,20 @@ static void draw_gdi_strip(HDC dc, RECT strip) {
     DeleteObject(bg);
     SetBkMode(dc, TRANSPARENT);
 
-    HFONT title = CreateFontA(-16, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
-    HFONT body = CreateFontA(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Tahoma");
-    HFONT serif = CreateFontA(-20, 0, 0, 0, FW_NORMAL, TRUE, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, "Times New Roman");
+    HFONT title = CreateFontA(-16, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, aio_gdi_font_face());
+    HFONT body = CreateFontA(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, aio_gdi_font_face());
+    HFONT serif = CreateFontA(-20, 0, 0, 0, FW_NORMAL, TRUE, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, aio_gdi_font_face());
 
     int x = strip.left + 12, y = strip.top + 8;
     SelectObject(dc, title);
     SetTextColor(dc, RGB(20, 20, 20));
-    text(dc, x, y, "2D drawing check (must look the same as before the update)");
+    text(dc, x, y, "2D 绘制检查（应与更新前保持一致）");
     SelectObject(dc, body);
     SetTextColor(dc, RGB(60, 60, 60));
-    text(dc, x, y + 24, "Text, a gradient bar, a half-transparent box and a stretched checkerboard.");
+    text(dc, x, y + 24, "文字、渐变条、半透明方块和拉伸棋盘格。");
     SelectObject(dc, serif);
     SetTextColor(dc, RGB(150, 30, 30));
-    text(dc, x, y + 46, "Italic serif text - The quick brown fox");
+    text(dc, x, y + 46, "斜体文字 - The quick brown fox");
 
     /* Gradient bar. */
     TRIVERTEX v[2] = {
@@ -244,8 +245,8 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         static const COLORREF tints[COLS * ROWS] = {
             RGB(70, 70, 80), RGB(200, 200, 205), RGB(40, 60, 50),
             RGB(60, 50, 70), RGB(90, 90, 90), RGB(50, 70, 90) };
-        HFONT big = CreateFontA(-18, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
-        HFONT small = CreateFontA(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
+        HFONT big = CreateFontA(-18, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, aio_gdi_font_face());
+        HFONT small = CreateFontA(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, aio_gdi_font_face());
         SetBkMode(dc, TRANSPARENT);
         for (int i = 0; i < COLS * ROWS; i++) {
             RECT r = tile_rect(hwnd, i);
@@ -296,7 +297,7 @@ static int cursortest_main(HINSTANCE inst) {
     wc.lpszClassName = "CursorTest";
     RegisterClassA(&wc);
 
-    HWND hwnd = CreateWindowA("CursorTest", "Cursor Test - hover each tile (Esc to quit)",
+    HWND hwnd = CreateWindowA("CursorTest", "光标测试 - 把鼠标移到每个格子上查看效果（Esc 退出）",
                               WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT,
                               1024, 680, NULL, NULL, inst, NULL);
     ShowWindow(hwnd, SW_MAXIMIZE);

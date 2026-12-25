@@ -10,9 +10,10 @@
 #include <string.h>
 
 #include "hud.h"
+#include "gdi_font.h"
 
 static HWND g_hud;
-static char g_hud_text[160];
+static char g_hud_text[512];
 static HFONT g_hud_font;
 
 static LRESULT CALLBACK hud_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -51,7 +52,7 @@ void aio_hud_create(HINSTANCE hinst) {
     if (!g_hud_font)
         g_hud_font = CreateFontA(20, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                  OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
-                                 DEFAULT_PITCH | FF_SWISS, "Segoe UI");
+                                 DEFAULT_PITCH | FF_SWISS, aio_gdi_font_face());
     g_hud = CreateWindowExA(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
                             "AIOHudOverlay", "", WS_POPUP, 0, 0, 260, 32, NULL, NULL, hinst, NULL);
 }

@@ -396,11 +396,11 @@ typedef HRESULT(WINAPI *PFN_D3D12SerializeRootSignature_)(const D3D12_ROOT_SIGNA
 typedef HRESULT(WINAPI *PFN_CreateDXGIFactory2_)(UINT, REFIID, void **);
 
 static void npu_fail_box(const char *msg) {
-    MessageBoxA(NULL, msg, "AIO Graphics Test - NPU Upscaler Test", MB_OK | MB_ICONERROR);
+    MessageBoxA(NULL, msg, "AIO 图形测试 - NPU 缩放器测试", MB_OK | MB_ICONERROR);
 }
 
 static void npu_fail_box_hr(const char *msg, HRESULT hr) {
-    aio_fail_box_hr("AIO Graphics Test - NPU Upscaler Test", msg, hr);
+    aio_fail_box_hr("AIO 图形测试 - NPU 缩放器测试", msg, hr);
 }
 
 // mingw-w64's COBJMACROs for the descriptor-heap start handles use the aggregate-return
@@ -527,12 +527,12 @@ static void upscaler_open(Upscaler *u, ID3D12Device *dev, int ow, int oh, int qu
     *rw = (int)floorf((float)ow / kRatio[quality] + 0.5f);
     *rh = (int)floorf((float)oh / kRatio[quality] + 0.5f);
     if (sizeof(void *) == 4) {
-        snprintf(u->name, sizeof(u->name), "none (64-bit AIO only)");
+        snprintf(u->name, sizeof(u->name), "无（仅 64 位 AIO 支持）");
         return;
     }
     u->lib = LoadLibraryA("amd_fidelityfx_dx12.dll");
     if (!u->lib) {
-        snprintf(u->name, sizeof(u->name), "none (no amd_fidelityfx_dx12.dll)");
+        snprintf(u->name, sizeof(u->name), "无（缺少 amd_fidelityfx_dx12.dll）");
         return;
     }
     u->create = (PFN_ffxCreateContext)(void *)GetProcAddress(u->lib, "ffxCreateContext");
@@ -540,7 +540,7 @@ static void upscaler_open(Upscaler *u, ID3D12Device *dev, int ow, int oh, int qu
     u->query = (PFN_ffxQuery)(void *)GetProcAddress(u->lib, "ffxQuery");
     u->dispatch = (PFN_ffxDispatch)(void *)GetProcAddress(u->lib, "ffxDispatch");
     if (!u->create || !u->destroy || !u->query || !u->dispatch) {
-        snprintf(u->name, sizeof(u->name), "none (amd_fidelityfx_dx12.dll incomplete)");
+        snprintf(u->name, sizeof(u->name), "无（amd_fidelityfx_dx12.dll 不完整）");
         return;
     }
     FfxCreateBackendDX12 be;
@@ -558,7 +558,7 @@ static void upscaler_open(Upscaler *u, ID3D12Device *dev, int ow, int oh, int qu
     uint32_t rc = u->create(&u->ctx, &cd.header, NULL);
     if (rc != FFX_RETURN_OK || !u->ctx) {
         u->ctx = NULL;
-        snprintf(u->name, sizeof(u->name), "none (no upscaler answered, code %u)", rc);
+        snprintf(u->name, sizeof(u->name), "无（没有缩放器响应，代码 %u）", rc);
         return;
     }
     FfxQueryProviderVersion pv;
@@ -628,12 +628,12 @@ int aio_run_d3d12_npu(HINSTANCE hinst, int quality, int windowed) {
     if (windowed) {
         RECT r = {0, 0, 1280, 720};
         AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-        hwnd = CreateWindowA(cls, "AIO Graphics Test  -  NPU Upscaler Test",
+        hwnd = CreateWindowA(cls, "AIO 图形测试  -  NPU 缩放器测试",
                              (WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX) | WS_VISIBLE,
                              CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, NULL,
                              NULL, hinst, NULL);
     } else {
-        hwnd = CreateWindowA(cls, "AIO Graphics Test  -  NPU Upscaler Test", WS_POPUP | WS_VISIBLE, 0, 0,
+        hwnd = CreateWindowA(cls, "AIO 图形测试  -  NPU 缩放器测试", WS_POPUP | WS_VISIBLE, 0, 0,
                              GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), NULL, NULL,
                              hinst, NULL);
     }
@@ -659,8 +659,8 @@ int aio_run_d3d12_npu(HINSTANCE hinst, int quality, int windowed) {
         dxgi ? (PFN_CreateDXGIFactory2_)(void *)GetProcAddress(dxgi, "CreateDXGIFactory2") : NULL;
     PFN_D3DCompile_ p_compile = d3dc ? (PFN_D3DCompile_)(void *)GetProcAddress(d3dc, "D3DCompile") : NULL;
     if (!p_create || !p_serialize || !p_factory || !p_compile) {
-        npu_fail_box("Direct3D 12 is not available in this container.\n\n"
-                     "Could not load d3d12.dll / dxgi.dll / d3dcompiler (is VKD3D installed?).");
+        npu_fail_box("当前容器中 Direct3D 12 不可用。\n\n"
+                     "无法加载 d3d12.dll / dxgi.dll / d3dcompiler（是否安装了 VKD3D？）。");
         DestroyWindow(hwnd);
         return 1;
     }
@@ -668,8 +668,8 @@ int aio_run_d3d12_npu(HINSTANCE hinst, int quality, int windowed) {
     HRESULT hr = p_create(NULL, D3D_FEATURE_LEVEL_11_0, &IID_ID3D12Device, (void **)&dev);
     if (FAILED(hr) || !dev) {
         npu_fail_box_hr(
-            "Could not create a Direct3D 12 device.\n\n"
-            "d3d12.dll loaded, but refused the request.",
+            "无法创建 Direct3D 12 设备。\n\n"
+            "d3d12.dll 已加载，但拒绝了请求。",
             hr);
         DestroyWindow(hwnd);
         return 1;
@@ -696,7 +696,7 @@ int aio_run_d3d12_npu(HINSTANCE hinst, int quality, int windowed) {
         hr = IDXGIFactory2_CreateSwapChainForHwnd(factory, (IUnknown *)queue, hwnd, &scd, NULL, NULL, &swap1);
     if (swap1) hr = IDXGISwapChain1_QueryInterface(swap1, &IID_IDXGISwapChain3, (void **)&swap);
     if (!swap) {
-        npu_fail_box_hr("Could not create the Direct3D 12 swapchain.", hr);
+        npu_fail_box_hr("无法创建 Direct3D 12 交换链。", hr);
         DestroyWindow(hwnd);
         return 1;
     }
@@ -739,7 +739,7 @@ int aio_run_d3d12_npu(HINSTANCE hinst, int quality, int windowed) {
                                               D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
                                           stOut, NULL);
     if (!texCol || !texMv || !texDep || !texOut) {
-        npu_fail_box("Could not create the render targets.");
+        npu_fail_box("无法创建渲染目标。");
         upscaler_close(&up);
         DestroyWindow(hwnd);
         return 1;
@@ -897,7 +897,7 @@ int aio_run_d3d12_npu(HINSTANCE hinst, int quality, int windowed) {
         if (ps2) ID3D10Blob_Release(ps2);
     }
     if (!psoScene || !psoStretch) {
-        npu_fail_box("Failed to build the NPU Upscaler Test shaders / pipelines.");
+        npu_fail_box("无法构建 NPU 缩放器测试的着色器/管线。");
         upscaler_close(&up);
         DestroyWindow(hwnd);
         return 1;
@@ -961,7 +961,7 @@ int aio_run_d3d12_npu(HINSTANCE hinst, int quality, int windowed) {
     UINT64 tsFreq = 0;
     ID3D12CommandQueue_GetTimestampFrequency(queue, &tsFreq);
     if (!vbo || !cbo || !cbptr) {
-        npu_fail_box("Could not create the NPU Upscaler Test buffers.");
+        npu_fail_box("无法创建 NPU 缩放器测试缓冲区。");
         upscaler_close(&up);
         DestroyWindow(hwnd);
         return 1;
@@ -999,7 +999,7 @@ int aio_run_d3d12_npu(HINSTANCE hinst, int quality, int windowed) {
     const int dbgNoHud = env_on("AIO_NPU_NOHUD");
     if (!dbgNoHud) {
         aio_hud_create(hinst);
-        aio_hud_update(hwnd, "NPU Upscaler Test  -  starting...");
+        aio_hud_update(hwnd, "NPU 缩放器测试  -  启动中...");
     }
     int bench_on = aio_bench_active();
     LARGE_INTEGER qpf, start, prev;
@@ -1264,17 +1264,17 @@ int aio_run_d3d12_npu(HINSTANCE hinst, int quality, int windowed) {
             if (upMsCount > 0) upMsShown = upMsSum / (double)upMsCount;
             upMsSum = 0.0;
             upMsCount = 0;
-            char hud[256], ms[48];
+            char hud[512], ms[64];
             if (upMsShown >= 0.0)
-                snprintf(ms, sizeof(ms), "%s %.2f ms", stretched ? "stretch" : "upscale", upMsShown);
+                snprintf(ms, sizeof(ms),  "%s %.2f ms", stretched ? "普通拉伸" : "放大", upMsShown);
             else
                 ms[0] = '\0';
             if (failed)
-                snprintf(hud, sizeof(hud), "NPU Upscaler   upscaler failed (code %u), plain stretch   %dx%d -> %dx%d   %.0f FPS   %s%s",
-                         failCode, rw, rh, ow, oh, fps, ms, paused ? "   PAUSED" : "");
+                snprintf(hud, sizeof(hud), "NPU 缩放器   放大失败（代码 %u），普通拉伸   %dx%d -> %dx%d   %.0f FPS   %s%s",
+                         failCode, rw, rh, ow, oh, fps, ms, paused ? "   已暂停" : "");
             else
-                snprintf(hud, sizeof(hud), "NPU Upscaler   %s%s   %dx%d -> %dx%d   %.0f FPS   %s%s", up.name,
-                         up.ctx ? "" : ", plain stretch", rw, rh, ow, oh, fps, ms, paused ? "   PAUSED" : "");
+                snprintf(hud, sizeof(hud), "NPU 缩放器   %s%s   %dx%d -> %dx%d   %.0f FPS   %s%s", up.name,
+                         up.ctx ? "" : "，普通拉伸", rw, rh, ow, oh, fps, ms, paused ? "   已暂停" : "");
             if (!dbgNoHud) aio_hud_update(hwnd, hud);
             last_ms = now_ms;
             last_frame = frames;

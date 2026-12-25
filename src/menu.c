@@ -17,6 +17,7 @@
 #include "menu.h"
 #include "gpuinfo.h"
 #include "disk.h"
+#include "gdi_font.h"
 
 #define SB_W 150
 #define HEADER_H 26
@@ -104,7 +105,7 @@ static int g_cbtn_sel[MAX_CB];        // per-row selection state (source of trut
 static int g_cbtn_d3d11[MAX_CB];      // 1 = this row is a D3D11 sub-scene (grid cell)
 static const char *g_cbtn_short[MAX_CB];  // short label (grid cells show "<short>  <avg>")
 static HWND g_d3d11_chk, g_d3d11_btn;     // D3D11 group select-all checkbox + expand toggle
-static HWND g_results_btn;                 // "Benchmark Results" button (Benchmark view)
+static HWND g_results_btn;                 // "性能测试结果" button (Benchmark view)
 static HWND g_draw_label;                  // "Draw stress:" sub-label (picker + bench group)
 #define ID_SHOW_RESULTS 3762
 #define ID_RESULTS_BACK 3763
@@ -130,7 +131,7 @@ typedef struct {
 } HistRun;
 static HistRun g_hist[MAX_HIST_RUNS];  // loaded oldest..newest
 static int g_hist_n;
-static int g_run_list[MAX_CB], g_run_n, g_run_pos;  // "Run Selected" sweep list
+static int g_run_list[MAX_CB], g_run_n, g_run_pos;  // "运行所选" sweep list
 #define ID_SELECT_ALL 3765
 static HWND g_selall_btn;  // "Select All" / "Clear All" toggle (Benchmark view)
 #define ID_DX11_DEMOS 3766  // "Demo Scenes ->" button (DX11 feature picker)
@@ -139,85 +140,73 @@ static HWND g_selall_btn;  // "Select All" / "Clear All" toggle (Benchmark view)
 #define ID_DX11_SCALING_BACK 3769  // "<- Back" button (DX11 scaling-tests picker)
 
 // Disk Speed view (in-frame): a size picker + Run buttons + a report readout.
-#define ID_DISK_RUN 3800          // "Run (quick)" - cached read, fast
+#define ID_DISK_RUN 3800          // "快速测试" - cached read, fast
 #define ID_DISK_SIZE_FIRST 3801   // 3801..3804 = 256 / 512 / 1024 / 2048 MiB
-#define ID_DISK_RUN2 3810         // "Real-Flash Read" - defeats the page cache
-#define ID_DISK_HELP 3811         // "What's this?" explainer popup
-#define ID_DISK_CLEAN 3812        // "Clear Temp Files" - delete leftover temp files
+#define ID_DISK_RUN2 3810         // "真实闪存读取" - defeats the page cache
+#define ID_DISK_HELP 3811         // "说明" explainer popup
+#define ID_DISK_CLEAN 3812        // "清理临时文件" - delete leftover temp files
 static const int kDiskSizes[4] = {256, 512, 1024, 2048};
 
-// "What's this?" text for the Disk Speed page. Shown in a scrollable popup
+// "说明" text for the Disk Speed page. Shown in a scrollable popup
 // (show_help_popup), which word-wraps - the lines below are kept short anyway.
 static const char kDiskHelpText[] =
-    "DISK SPEED - what it measures\r\n"
+    "磁盘测速 - 测的是什么\r\n"
     "\r\n"
-    "How fast files read and write from INSIDE the container - the\r\n"
-    "speed a Windows game running here actually gets. A temp file is\r\n"
-    "created in %TEMP% (your container's C: drive), measured, and\r\n"
-    "deleted at the end of the run.\r\n"
+    "测量容器内部读写文件的速度——也就是这里运行的 Windows 游戏实际\r\n"
+    "能拿到的速度。测试会在 %TEMP%（容器 C 盘）创建临时文件，测速后\r\n"
+    "自动删除。\r\n"
     "\r\n"
-    "It is NOT a raw benchmark of the Android storage chip: everything\r\n"
-    "goes through Wine + the container filesystem, so the numbers\r\n"
-    "include that overhead - which is what matters for game load times.\r\n"
+    "它不是 Android 存储芯片的裸测：所有读写都经过 Wine 和容器文件\r\n"
+    "系统，数字包含这部分开销，正好对应游戏加载时间。\r\n"
     "\r\n"
-    "THE FOUR RESULTS\r\n"
-    "  - Sequential write: one big continuous write\r\n"
-    "    (installing / extracting a game).\r\n"
-    "  - Sequential read: one big continuous read\r\n"
-    "    (loading a large level).\r\n"
-    "  - Random 4K read: thousands of tiny scattered reads\r\n"
-    "    (shader cache, many small assets).\r\n"
-    "  - Random 4K write: thousands of tiny scattered writes\r\n"
-    "    (save files, shader compile).\r\n"
-    "  Shown in MB/s and IOPS (I/O operations per second).\r\n"
+    "四项结果\r\n"
+    "  - 顺序写入：一次连续大块写入（安装/解压游戏）。\r\n"
+    "  - 顺序读取：一次连续大块读取（加载大关卡）。\r\n"
+    "  - 随机 4K 读取：大量零散小块读取（着色器缓存、小资源）。\r\n"
+    "  - 随机 4K 写入：大量零散小块写入（存档、着色器编译）。\r\n"
+    "  以 MB/s 和 IOPS（每秒 I/O 次数）显示。\r\n"
     "\r\n"
-    "Both random tests run for a fixed 7 seconds over a shuffled set\r\n"
-    "of unique 4 KB spots, so a block is never re-read from RAM. This\r\n"
-    "matches the CrossPlatformDiskTest (CPDT) app's method, so the\r\n"
-    "numbers line up with it. The random write is committed to storage\r\n"
-    "after every write (no buffering), so it is a real flash figure.\r\n"
+    "两项随机测试固定运行 7 秒，在打乱顺序的唯一 4 KB 位置间读写，\r\n"
+    "不会重复读取内存中的同一块。方法与 CrossPlatformDiskTest（CPDT）\r\n"
+    "一致，数字可直接对照。随机写入每次写完立即落盘（不缓冲），\r\n"
+    "反映真实闪存速度。\r\n"
     "\r\n"
-    "WHY TWO RUN BUTTONS\r\n"
-    "When a file is read right after it was written, the system serves\r\n"
-    "it from the RAM cache, not the storage - so the read looks many\r\n"
-    "times faster than the drive really is (several GB/s, which no\r\n"
-    "phone flash can do).\r\n"
+    "为什么有两个运行按钮\r\n"
+    "刚写完的文件立刻读取时，系统会直接从内存缓存返回，读取速度看\r\n"
+    "起来会虚高很多（几 GB/s，手机闪存做不到）。\r\n"
     "\r\n"
-    "  - Run (quick): fast, but the READ numbers are that cached RAM\r\n"
-    "    speed. Handy to see the cache benefit; not the real disk.\r\n"
-    "  - Real-Flash Read: before EACH read it writes a RAM-sized\r\n"
-    "    'cache-buster' file that pushes the test file out of the\r\n"
-    "    cache, so both the sequential and the random read happen cold\r\n"
-    "    from actual storage. Slower and writes several extra GB (all\r\n"
-    "    deleted afterwards), but the reads reflect true flash speed.\r\n"
+    "  - 快速测试：速度快，但读取数字是内存缓存速度，只能看缓存收益，\r\n"
+    "    不是真实磁盘速度。\r\n"
+    "  - 真实闪存读取：每次读取前先写一个与内存差不多大的“清缓存”\r\n"
+    "    文件，把测试文件挤出缓存，让顺序和随机读取都从存储冷读。\r\n"
+    "    更慢，会额外写入数 GB（结束后全部删除），但读取数字反映真实\r\n"
+    "    闪存速度。\r\n"
     "\r\n"
-    "Both WRITE numbers are always real - writes are committed straight\r\n"
-    "to storage in both modes.\r\n"
+    "两种模式的写入数字始终是真实的——每次写完都直接提交到存储。\r\n"
     "\r\n"
-    "STORAGE CLASS\r\n"
-    "Estimates your storage tier - eMMC, UFS 2.1 / 3.1 / 4.0, etc. -\r\n"
-    "from the sequential speed, so you don't have to know what the\r\n"
-    "MB/s mean. It uses the (always-real) write speed and, in\r\n"
-    "Real-Flash mode, the cold read.\r\n"
+    "存储等级\r\n"
+    "根据顺序速度估算存储档位（eMMC、UFS 2.1 / 3.1 / 4.0 等），\r\n"
+    "不需要自己理解 MB/s 的含义。它使用（始终真实的）写入速度，\r\n"
+    "真实闪存模式下再结合冷读速度。\r\n"
     "\r\n"
-    "It says 'or better' because we measure INSIDE the container: Wine\r\n"
-    "+ the filesystem cost some speed, so a real UFS 4.0 chip can read\r\n"
-    "here like a UFS 3.1. Treat the class as a floor - your chip may\r\n"
-    "be a tier higher. Run Real-Flash Read for the best estimate.\r\n"
+    "结果标为“或更好”，因为测试在容器内部进行：Wine 和文件系统会\r\n"
+    "损耗部分速度，真实 UFS 4.0 芯片在这里可能只跑出 UFS 3.1 的\r\n"
+    "成绩。把等级当作下限即可，实际芯片可能高一档。想要最准确的\r\n"
+    "估算，请运行“真实闪存读取”。\r\n"
     "\r\n"
-    "BUTTONS\r\n"
-    "  - Size: the test file size (256 / 512 / 1024 / 2048 MB).\r\n"
-    "    Bigger = steadier figures, but slower and more space used.\r\n"
-    "  - Clear Temp Files: deletes leftover temp files if a run was\r\n"
-    "    interrupted (a normal run cleans up on its own).\r\n"
+    "按钮\r\n"
+    "  - 文件大小：测试文件大小（256 / 512 / 1024 / 2048 MB）。\r\n"
+    "    越大数字越稳，但耗时更长、占用空间更多。\r\n"
+    "  - 清理临时文件：删除上次中断遗留的临时文件（正常结束会自动\r\n"
+    "    清理）。\r\n"
     "\r\n"
-    "TIP: if Real-Flash mode warns the cache-buster was shrunk, free\r\n"
-    "up some storage for an accurate read.";
+    "提示：如果真实闪存模式提示清缓存文件被缩小，请先腾出一些存储\r\n"
+    "空间再测，读取数字会更准确。";
 static HWND g_disk_edit;          // report readout (read-only multiline edit)
-static HWND g_disk_run;           // "Run (quick)" button
-static HWND g_disk_run2;          // "Real-Flash Read" button (cache-defeating)
-static HWND g_disk_help;          // "What's this?" button
-static HWND g_disk_clean;         // "Clear Temp Files" button
+static HWND g_disk_run;           // "快速测试" button
+static HWND g_disk_run2;          // "真实闪存读取" button (cache-defeating)
+static HWND g_disk_help;          // "说明" button
+static HWND g_disk_clean;         // "清理临时文件" button
 static HWND g_disk_size_label;    // "Size (1024 MB):" caption
 static HWND g_disk_size_btn[4];   // 256 / 512 / 1024 / 2048 buttons
 static int g_disk_mb = 1024;      // selected file size (MiB), default 1 GiB
@@ -379,15 +368,14 @@ static void hist_load(void) {
 static void probe_verdict(float tl, float bn, char *out, size_t n) {
     float ratio = (tl > 0.0f) ? bn / tl : 0.0f;
     if (ratio > 1.15f)
-        snprintf(out, n, "Timeline regression CONFIRMED: binary is %.2fx faster (%.0f vs %.0f FPS).",
+        snprintf(out, n, "已确认时间线信号量回归：二进制信号量快 %.2f 倍（%.0f vs %.0f FPS）。",
                  ratio, bn, tl);
     else if (ratio > 0.0f && ratio < 0.87f)
-        snprintf(out, n, "Binary is slower (%.2fx) - timeline is better here (%.0f vs %.0f FPS).",
+        snprintf(out, n, "二进制信号量更慢（%.2f 倍）——这里时间线信号量更好（%.0f vs %.0f FPS）。",
                  ratio, bn, tl);
     else
         snprintf(out, n,
-                 "No significant difference (%.0f vs %.0f FPS) - this DXVK likely ignores the "
-                 "toggle, or isn't affected.",
+                 "差异不明显（%.0f vs %.0f FPS）——此 DXVK 可能忽略该开关，或不受影响。",
                  tl, bn);
 }
 
@@ -494,7 +482,7 @@ static HWND make_report_edit(HWND frame, const RECT *r, const char *text) {
 }
 
 // Scrollable help popup. A MessageBox clips long lines and can't scroll under
-// Wine (the "What's this?" text came out cut off), so the explainer gets its own
+// Wine (the "说明" text came out cut off), so the explainer gets its own
 // resizable window with a word-wrapping, scrollable read-only edit filling it.
 static LRESULT CALLBACK help_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
@@ -574,7 +562,7 @@ static void layout_gpuinfo(const RECT *cr) {
 
 static void show_gpuinfo(HWND frame) {
     destroy_content();
-    SetWindowTextA(g_header, "GPU Info  (Vulkan / OpenGL)");
+    SetWindowTextA(g_header, "GPU 信息（Vulkan / OpenGL）");
 
     RECT cr;
     get_content_rect(frame, &cr);
@@ -590,8 +578,8 @@ static void show_gpuinfo(HWND frame) {
 
     char *vk = aio_gpuinfo_build_vk_text();
     char *gl = aio_gpuinfo_build_gl_text();
-    g_edit_vk = make_report_edit(frame, &cr, vk ? vk : "(no Vulkan data)");
-    g_edit_gl = make_report_edit(frame, &cr, gl ? gl : "(no OpenGL data)");
+    g_edit_vk = make_report_edit(frame, &cr, vk ? vk : "（无 Vulkan 数据）");
+    g_edit_gl = make_report_edit(frame, &cr, gl ? gl : "（无 OpenGL 数据）");
     if (vk) free(vk);
     if (gl) free(gl);
 
@@ -613,7 +601,7 @@ static void show_placeholder(HWND frame, const char *title, const char *msg) {
 static void update_disk_size_label(void) {
     if (!g_disk_size_label) return;
     char s[32];
-    snprintf(s, sizeof(s), "Size (%d MB):", g_disk_mb);
+    snprintf(s, sizeof(s), "文件大小（%d MB）：", g_disk_mb);
     SetWindowTextA(g_disk_size_label, s);
 }
 
@@ -644,7 +632,7 @@ static void disk_buttons_enable(int on) {
 
 static void show_disk(HWND frame) {
     destroy_content();
-    SetWindowTextA(g_header, "Disk Read / Write Speed");
+    SetWindowTextA(g_header, "磁盘读写速度");
     RECT cr;
     get_content_rect(frame, &cr);
     int x = cr.left, y = cr.top;
@@ -667,16 +655,16 @@ static void show_disk(HWND frame) {
     // Row 2: the two Run buttons. Quick = cached read; Real-Flash defeats the
     // page cache for a true storage figure.
     int y2 = y + 34;
-    g_disk_run = CreateWindowA("BUTTON", "Run (quick)", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, x, y2,
+    g_disk_run = CreateWindowA("BUTTON", "快速测试", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, x, y2,
                                120, 26, frame, (HMENU)(INT_PTR)ID_DISK_RUN, g_hinst, NULL);
-    g_disk_run2 = CreateWindowA("BUTTON", "Real-Flash Read", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_disk_run2 = CreateWindowA("BUTTON", "真实闪存读取", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                                 x + 130, y2, 160, 26, frame, (HMENU)(INT_PTR)ID_DISK_RUN2, g_hinst,
                                 NULL);
     // Row 3: explainer + temp-file cleanup.
     int y3 = y2 + 32;
-    g_disk_help = CreateWindowA("BUTTON", "What's this?", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_disk_help = CreateWindowA("BUTTON", "说明", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                                 x, y3, 120, 26, frame, (HMENU)(INT_PTR)ID_DISK_HELP, g_hinst, NULL);
-    g_disk_clean = CreateWindowA("BUTTON", "Clear Temp Files", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_disk_clean = CreateWindowA("BUTTON", "清理临时文件", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                                  x + 130, y3, 160, 26, frame, (HMENU)(INT_PTR)ID_DISK_CLEAN, g_hinst,
                                  NULL);
     if (g_ui_font) {
@@ -689,14 +677,14 @@ static void show_disk(HWND frame) {
     RECT er = cr;
     er.top = y3 + 36;
     const char *intro =
-        "Sequential + random 4 KB read/write of a temp file in your %TEMP%\r\n"
-        "folder (created and deleted each run).\r\n\r\n"
-        "Run (quick): fast, but the reads are served from the OS cache (RAM-fast).\r\n"
-        "Real-Flash Read: writes a RAM-sized cache-buster first so the reads are\r\n"
-        "cold and reflect true storage speed (slower; writes several extra GB).\r\n\r\n"
-        "Random tests run a fixed 7 s (CPDT-matched). Default size is 1024 MB.\r\n"
-        "Pick a size, then press a Run button. 'What's this?' explains the rest.";
-    g_disk_edit = make_report_edit(frame, &er, g_disk_running ? "Running disk benchmark..." : intro);
+        "在 %TEMP% 目录创建临时文件，测试顺序和随机 4 KB 读写\r\n"
+        "（每次运行自动创建并在结束后删除）。\r\n\r\n"
+        "快速测试：速度快，但读取数字来自系统缓存（内存速度）。\r\n"
+        "真实闪存读取：先写入与内存差不多大的清缓存文件，再冷读，反映\r\n"
+        "真实存储速度（更慢，会额外写入数 GB）。\r\n\r\n"
+        "随机测试固定运行 7 秒（与 CPDT 方法一致），默认文件大小 1024 MB。\r\n"
+        "选择文件大小后点击运行按钮；更多说明请点“说明”。";
+    g_disk_edit = make_report_edit(frame, &er, g_disk_running ? "正在运行磁盘测速..." : intro);
 
     update_disk_size_label();
     if (g_disk_running) disk_buttons_enable(FALSE);
@@ -711,42 +699,51 @@ typedef struct {
 } BenchRow;
 static const BenchRow kBenchRows[] = {
     {"Vulkan", "vk", "Vulkan", 0},
-    {"VK: Phong", "vk --scene phong", "Vulkan Phong", 0},
+    {"Vulkan Phong", "vk --scene phong", "Vulkan Phong", 0},
     {"OpenGL", "gl", "OpenGL", 0},
-    {"DDraw: D3D7", "dx7", "Direct3D 7 (DirectDraw)", 0},
-    {"DDraw: 2D Blit", "ddraw2d", "DirectDraw 2D", 0},
-    {"D3D8: Cube", "dx8", "Direct3D 8", 0},
-    {"D3D9: Cube", "dx9", "Direct3D 9", 0},
-    {"D3D10: Cube", "dx10", "Direct3D 10", 0},
-    {"Cube", "dx11 --scene spin", "D3D11 Cube", 1},
-    {"Instanced", "dx11 --scene instanced", "D3D11 Instanced", 1},
-    {"Tessellate", "dx11 --scene tess", "D3D11 Tessellation", 1},
-    {"Compute", "dx11 --scene compute", "D3D11 Compute Particles", 1},
-    {"Dolphin", "dx11 --scene dolphin", "D3D11 Dolphin", 1},
-    {"Raymarch", "dx11 --scene raymarch", "D3D11 Raymarch SDF", 1},
-    {"Ocean", "dx11 --scene ocean", "D3D11 Ocean", 1},
-    {"Ocean v2", "dx11 --scene ocean2", "D3D11 Ocean v2", 1},
-    {"Mandelbulb", "dx11 --scene mandelbulb", "D3D11 Mandelbulb", 1},
-    {"Nebula", "dx11 --scene nebula", "D3D11 Nebula", 1},
-    {"Nebula HD", "dx11 --scene nebula2", "D3D11 Nebula (detailed)", 1},
-    {"Showcase", "dx11 --scene showcase", "D3D11 Showcase", 1},
-    {"Free Look", "dx11 --scene freelook", "D3D11 Free Look (interactive)", 1},
-    {"Planet Fly", "dx11 --scene planet", "D3D11 Planet Fly (Earth + Mars)", 1},
-    {"Space", "dx11 --scene space", "D3D11 Space", 1},
-    {"Desert", "dx11 --scene desert", "D3D11 Desert", 1},
-    {"Cityscape", "dx11 --scene city", "D3D11 Cityscape", 1},
-    {"GS Explode", "dx11 --scene gsexplode", "D3D11 GS Exploder", 1},
-    {"Cel", "dx11 --scene cel", "D3D11 Cel Shading", 1},
-    {"Matcap", "dx11 --scene matcap", "D3D11 Matcap", 1},
-    {"Atomics", "dx11 --scene atomics", "D3D11 Atomics", 1},
-    {"Draw 128", "dx11 --scene drawstress --draws 128", "D3D11 Draw 128", 1},
-    {"Draw 256", "dx11 --scene drawstress --draws 256", "D3D11 Draw 256", 1},
-    {"Draw 512", "dx11 --scene drawstress --draws 512", "D3D11 Draw 512", 1},
-    {"Draw 1024", "dx11 --scene drawstress --draws 1024", "D3D11 Draw 1024", 1},
-    {"Draw 2048", "dx11 --scene drawstress --draws 2048", "D3D11 Draw 2048", 1},
-    {"D3D12: Cube", "dx12", "Direct3D 12", 0},
+    {"DirectDraw D3D7", "dx7", "Direct3D 7 (DirectDraw)", 0},
+    {"DirectDraw 2D", "ddraw2d", "DirectDraw 2D", 0},
+    {"D3D8 立方体", "dx8", "Direct3D 8", 0},
+    {"D3D9 立方体", "dx9", "Direct3D 9", 0},
+    {"D3D10 立方体", "dx10", "Direct3D 10", 0},
+    {"旋转立方体", "dx11 --scene spin", "D3D11 Cube", 1},
+    {"实例化绘制", "dx11 --scene instanced", "D3D11 Instanced", 1},
+    {"曲面细分", "dx11 --scene tess", "D3D11 Tessellation", 1},
+    {"计算着色器粒子", "dx11 --scene compute", "D3D11 Compute Particles", 1},
+    {"海豚", "dx11 --scene dolphin", "D3D11 Dolphin", 1},
+    {"光线步进", "dx11 --scene raymarch", "D3D11 Raymarch SDF", 1},
+    {"海洋", "dx11 --scene ocean", "D3D11 Ocean", 1},
+    {"海洋 v2", "dx11 --scene ocean2", "D3D11 Ocean v2", 1},
+    {"曼德布洛特集", "dx11 --scene mandelbulb", "D3D11 Mandelbulb", 1},
+    {"星云", "dx11 --scene nebula", "D3D11 Nebula", 1},
+    {"星云高清", "dx11 --scene nebula2", "D3D11 Nebula (detailed)", 1},
+    {"综合展示", "dx11 --scene showcase", "D3D11 Showcase", 1},
+    {"自由视角", "dx11 --scene freelook", "D3D11 Free Look (interactive)", 1},
+    {"行星飞行", "dx11 --scene planet", "D3D11 Planet Fly (Earth + Mars)", 1},
+    {"太空", "dx11 --scene space", "D3D11 Space", 1},
+    {"沙漠", "dx11 --scene desert", "D3D11 Desert", 1},
+    {"城市景观", "dx11 --scene city", "D3D11 Cityscape", 1},
+    {"几何着色器爆炸", "dx11 --scene gsexplode", "D3D11 GS Exploder", 1},
+    {"卡通着色", "dx11 --scene cel", "D3D11 Cel Shading", 1},
+    {"材质捕获", "dx11 --scene matcap", "D3D11 Matcap", 1},
+    {"原子操作", "dx11 --scene atomics", "D3D11 Atomics", 1},
+    {"绘制压力 128", "dx11 --scene drawstress --draws 128", "D3D11 Draw 128", 1},
+    {"绘制压力 256", "dx11 --scene drawstress --draws 256", "D3D11 Draw 256", 1},
+    {"绘制压力 512", "dx11 --scene drawstress --draws 512", "D3D11 Draw 512", 1},
+    {"绘制压力 1024", "dx11 --scene drawstress --draws 1024", "D3D11 Draw 1024", 1},
+    {"绘制压力 2048", "dx11 --scene drawstress --draws 2048", "D3D11 Draw 2048", 1},
+    {"D3D12 立方体", "dx12", "Direct3D 12", 0},
 };
 #define N_BENCH_ROWS ((int)(sizeof(kBenchRows) / sizeof(kBenchRows[0])))
+
+// Display name for a result label: stored/history labels use the backend's
+// English apilabel, while the UI shows the Chinese short name.
+static const char *bench_display_name(const char *label) {
+    if (!label) return "";
+    for (int i = 0; i < N_BENCH_ROWS; i++)
+        if (strcmp(kBenchRows[i].apilabel, label) == 0) return kBenchRows[i].label;
+    return label;
+}
 
 // A full-width benchmark row: a selection checkbox (label) + Avg + Min/Max labels.
 static void make_bench_top_row(HWND frame, int i, RECT *cr, int *py) {
@@ -769,29 +766,29 @@ static void make_bench_top_row(HWND frame, int i, RECT *cr, int *py) {
 static void show_benchmark(HWND frame) {
     destroy_content();
     g_cb_bench = 1;  // these buttons run a benchmark and poll for a result file
-    SetWindowTextA(g_header, "Benchmark");
+    SetWindowTextA(g_header, "性能测试");
     RECT cr;
     get_content_rect(frame, &cr);
 
     g_bench_append = 1;  // rows get --bench <secs> [+ --vsync] appended at launch
     g_placeholder = CreateWindowA(
-        "STATIC", "Tick the tests to run, then Run Selected.", WS_CHILD | WS_VISIBLE | SS_LEFT,
+        "STATIC", "勾选要运行的测试，然后点击“运行所选”。", WS_CHILD | WS_VISIBLE | SS_LEFT,
         cr.left, cr.top, cr.right - cr.left - 330, 22, frame, NULL, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_placeholder, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
 
     // Top-right: open the Results screen, and run the selected rows sequentially.
-    g_results_btn = CreateWindowA("BUTTON", "Benchmark Results", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_results_btn = CreateWindowA("BUTTON", "性能测试结果", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                                   cr.right - 320, cr.top, 125, 32, frame,
                                   (HMENU)(INT_PTR)ID_SHOW_RESULTS, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_results_btn, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
-    g_run_all = CreateWindowA("BUTTON", "Run Selected", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_run_all = CreateWindowA("BUTTON", "运行所选", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                               cr.right - 190, cr.top, 190, 32, frame, (HMENU)(INT_PTR)ID_RUN_ALL,
                               g_hinst, NULL);
     if (g_ui_font) SendMessage(g_run_all, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
 
     // Controls: benchmark length (15/30/45/60 s) + vsync toggle.
     char dl[32];
-    snprintf(dl, sizeof(dl), "Length (%ds):", g_bench_secs);
+    snprintf(dl, sizeof(dl), "时长（%d 秒）：", g_bench_secs);
     g_dur_label = CreateWindowA("STATIC", dl, WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left, cr.top + 50,
                                 96, 22, frame, NULL, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_dur_label, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
@@ -804,7 +801,7 @@ static void show_benchmark(HWND frame) {
                                      (HMENU)(INT_PTR)(ID_DUR_FIRST + i), g_hinst, NULL);
         if (g_ui_font) SendMessage(g_dur_btn[i], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
     }
-    g_vsync_chk = CreateWindowA("BUTTON", "Vsync", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+    g_vsync_chk = CreateWindowA("BUTTON", "垂直同步", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
                                 cr.left + 100 + 4 * 52 + 24, cr.top + 48, 80, 22, frame,
                                 (HMENU)(INT_PTR)ID_VSYNC, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_vsync_chk, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
@@ -814,7 +811,7 @@ static void show_benchmark(HWND frame) {
     int all_sel = 1;
     for (int k = 0; k < N_BENCH_ROWS; k++)
         if (!g_cbtn_sel[k]) { all_sel = 0; break; }
-    g_selall_btn = CreateWindowA("BUTTON", all_sel ? "Clear All" : "Select All",
+    g_selall_btn = CreateWindowA("BUTTON", all_sel ? "取消全选" : "全选",
                                  WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, cr.right - 120, cr.top + 46,
                                  120, 26, frame, (HMENU)(INT_PTR)ID_SELECT_ALL, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_selall_btn, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
@@ -849,7 +846,7 @@ static void show_benchmark(HWND frame) {
                                 NULL);
     if (g_ui_font) SendMessage(g_d3d11_chk, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
     SendMessage(g_d3d11_chk, BM_SETCHECK, allD ? BST_CHECKED : BST_UNCHECKED, 0);
-    g_d3d11_btn = CreateWindowA("BUTTON", g_d3d11_expanded ? "Hide scenes" : "Show scenes",
+    g_d3d11_btn = CreateWindowA("BUTTON", g_d3d11_expanded ? "收起场景" : "展开场景",
                                 WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, cr.left + 156, y, 110, 26, frame,
                                 (HMENU)(INT_PTR)ID_D3D11_EXPAND, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_d3d11_btn, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
@@ -857,7 +854,7 @@ static void show_benchmark(HWND frame) {
 
     if (g_d3d11_expanded) {
         // 3-column grid of the normal D3D11 scenes; the draw-stress counts are
-        // pulled out into a compact "Draw Stress:" sub-row below (else they'd add
+        // pulled out into a compact "绘制压力：" sub-row below (else they'd add
         // many rows and overflow).
         int cell = 0, firstDraw = -1;
         for (int k = 0; k < nD; k++) {
@@ -879,7 +876,7 @@ static void show_benchmark(HWND frame) {
         y += ((cell + 2) / 3) * 26 + 6;
         if (firstDraw >= 0) {  // Draw Stress sub-checkboxes (which counts to run)
             static const char *counts[] = {"128", "256", "512", "1024", "2048"};
-            g_draw_label = CreateWindowA("STATIC", "Draw Stress:", WS_CHILD | WS_VISIBLE | SS_LEFT,
+            g_draw_label = CreateWindowA("STATIC", "绘制压力：", WS_CHILD | WS_VISIBLE | SS_LEFT,
                                          cr.left + 24, y + 2, 88, 22, frame, NULL, g_hinst, NULL);
             if (g_ui_font) SendMessage(g_draw_label, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
             int dx = cr.left + 116, ci = 0;
@@ -923,18 +920,18 @@ static void make_result_row(HWND frame, RECT *cr, int *py, int i, const char *la
 static void show_bench_results(HWND frame) {
     destroy_content();
     g_cb_bench = 0;  // static results: no checkbox/sweep/poll logic
-    SetWindowTextA(g_header, "Benchmark Results");
+    SetWindowTextA(g_header, "性能测试结果");
     RECT cr;
     get_content_rect(frame, &cr);
     hist_load();
 
-    g_run_all = CreateWindowA("BUTTON", "< Back to Benchmark", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_run_all = CreateWindowA("BUTTON", "< 返回性能测试", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                               cr.right - 190, cr.top, 190, 32, frame, (HMENU)(INT_PTR)ID_RESULTS_BACK,
                               g_hinst, NULL);
     if (g_ui_font) SendMessage(g_run_all, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
 
     g_placeholder = CreateWindowA(
-        "STATIC", "Pick a run to view. Per-frame data is in AIO-Graphics-Test_bench.csv.",
+        "STATIC", "选择一次运行查看结果。逐帧数据在 AIO-Graphics-Test_bench.csv 中。",
         WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left, cr.top, cr.right - cr.left - 200, 22, frame, NULL,
         g_hinst, NULL);
     if (g_ui_font) SendMessage(g_placeholder, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
@@ -944,10 +941,10 @@ static void show_bench_results(HWND frame) {
         CreateWindowA("COMBOBOX", "", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL, cr.left,
                       cr.top + 30, 340, 260, frame, (HMENU)(INT_PTR)ID_RESULTS_COMBO, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_results_combo, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
-    SendMessageA(g_results_combo, CB_ADDSTRING, 0, (LPARAM) "Current session (live)");
+    SendMessageA(g_results_combo, CB_ADDSTRING, 0, (LPARAM) "当前会话（实时）");
     for (int r = g_hist_n - 1; r >= 0; r--) {
         char it[80];
-        snprintf(it, sizeof(it), "%s   (%ds, %d tests)", g_hist[r].ts, g_hist[r].secs, g_hist[r].nrows);
+        snprintf(it, sizeof(it), "%s   （%d 秒，%d 项测试）", g_hist[r].ts, g_hist[r].secs, g_hist[r].nrows);
         SendMessageA(g_results_combo, CB_ADDSTRING, 0, (LPARAM)it);
     }
     if (g_results_sel < 0 || g_results_sel > g_hist_n) g_results_sel = 0;
@@ -959,7 +956,7 @@ static void show_bench_results(HWND frame) {
         for (int r = 0; r < N_BENCH_ROWS && g_cbtn_n < MAX_CB; r++) {
             int ci = cache_find(kBenchRows[r].apilabel);
             if (ci < 0) continue;
-            make_result_row(frame, &cr, &y, g_cbtn_n, kBenchRows[r].apilabel, g_cache[ci].avg,
+            make_result_row(frame, &cr, &y, g_cbtn_n, bench_display_name(kBenchRows[r].apilabel), g_cache[ci].avg,
                             g_cache[ci].mm);
             g_cbtn_n++;
         }
@@ -967,16 +964,16 @@ static void show_bench_results(HWND frame) {
         HistRun *run = &g_hist[g_hist_n - g_results_sel];
         for (int r = 0; r < run->nrows && g_cbtn_n < MAX_CB; r++) {
             char avg[32], mm[48];
-            snprintf(avg, sizeof(avg), "Avg %.0f", run->rows[r].avg);
-            snprintf(mm, sizeof(mm), "Min %.0f   Max %.0f", run->rows[r].mn, run->rows[r].mx);
-            make_result_row(frame, &cr, &y, g_cbtn_n, run->rows[r].label, avg, mm);
+            snprintf(avg, sizeof(avg), "平均 %.0f", run->rows[r].avg);
+            snprintf(mm, sizeof(mm), "最低 %.0f   最高 %.0f", run->rows[r].mn, run->rows[r].mx);
+            make_result_row(frame, &cr, &y, g_cbtn_n, bench_display_name(run->rows[r].label), avg, mm);
             g_cbtn_n++;
         }
     }
     if (g_cbtn_n == 0) {
         g_verdict = CreateWindowA(
             "STATIC",
-            g_results_sel == 0 ? "No benchmarks have been run yet this session." : "(empty run)",
+            g_results_sel == 0 ? "本次会话还没有运行测试。" : "（空记录）",
             WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left, y, cr.right - cr.left, 22, frame, NULL, g_hinst,
             NULL);
         if (g_ui_font) SendMessage(g_verdict, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
@@ -988,27 +985,27 @@ static void show_bench_results(HWND frame) {
 static void show_dx11_scenes(HWND frame) {
     destroy_content();
     g_cb_bench = 0;  // launch-only buttons
-    SetWindowTextA(g_header, "Cube - Direct3D 11 (DXVK)");
+    SetWindowTextA(g_header, "立方体 - Direct3D 11（DXVK）");
     RECT cr;
     get_content_rect(frame, &cr);
 
     g_placeholder = CreateWindowA(
         "STATIC",
-        "Direct3D 11 test suite (tests the DXVK path). Each opens in a new window;\n"
-        "the menu stays here. Press Esc in a test window to close it.",
+        "Direct3D 11 测试套件（测试 DXVK 路径）。每个测试在新窗口中打开，\n"
+        "菜单保留在这里。在测试窗口中按 Esc 关闭。",
         WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left, cr.top, cr.right - cr.left, 56, frame, NULL,
         g_hinst, NULL);
     if (g_ui_font) SendMessage(g_placeholder, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
 
     // Feature / pipeline tests. The visual showpieces live under "Demo Scenes".
-    static const char *labels[] = {"Spinning cube",        "Textured cube",
-                                   "Instanced (512 cubes)", "Tessellation (sphere)",
-                                   "Compute particles",     "GS mesh exploder",
-                                   "Atomics (histogram)",   "Dolphin (swim)",
-                                   "Banding test (dither)", "Draw stress 128",
-                                   "Draw stress 256",
-                                   "Draw stress 512",       "Draw stress 1024",
-                                   "Draw stress 2048"};
+    static const char *labels[] = {"旋转立方体",            "纹理贴图",
+                                   "实例化绘制（512 个）", "曲面细分（球体）",
+                                   "计算着色器粒子",       "几何着色器爆炸",
+                                   "原子操作（直方图）",   "海豚（游动）",
+                                   "色带测试（抖动）",     "绘制压力 128",
+                                   "绘制压力 256",
+                                   "绘制压力 512",         "绘制压力 1024",
+                                   "绘制压力 2048"};
     static const char *args[] = {"dx11 --scene spin",      "dx11 --scene textured",
                                  "dx11 --scene instanced", "dx11 --scene tess",
                                  "dx11 --scene compute",   "dx11 --scene gsexplode",
@@ -1039,7 +1036,7 @@ static void show_dx11_scenes(HWND frame) {
     }
     y += ((n_full + 1) / 2) * rowh + 10;
     // Draw stress: one "Draw stress:" label + the five draw counts on a single row.
-    g_draw_label = CreateWindowA("STATIC", "Draw stress:", WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left,
+    g_draw_label = CreateWindowA("STATIC", "绘制压力：", WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left,
                                  y + 8, 96, 22, frame, NULL, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_draw_label, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
     int dx = cr.left + 100;
@@ -1056,12 +1053,12 @@ static void show_dx11_scenes(HWND frame) {
         dx += 68;
     }
     // Link to the procedural demo-scene gallery.
-    g_run_all = CreateWindowA("BUTTON", "Demo Scenes  >", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_run_all = CreateWindowA("BUTTON", "演示场景  >", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                               cr.left, y + 44, 220, 32, frame, (HMENU)(INT_PTR)ID_DX11_DEMOS, g_hinst,
                               NULL);
     if (g_ui_font) SendMessage(g_run_all, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
     // Link to the scaling/upscaler torture-card gallery (compositor A/B tests).
-    g_run_all2 = CreateWindowA("BUTTON", "Scaling Tests  >", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_run_all2 = CreateWindowA("BUTTON", "缩放测试  >", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                                cr.left, y + 80, 220, 32, frame, (HMENU)(INT_PTR)ID_DX11_SCALING,
                                g_hinst, NULL);
     if (g_ui_font) SendMessage(g_run_all2, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
@@ -1072,26 +1069,26 @@ static void show_dx11_scenes(HWND frame) {
 static void show_dx11_demos(HWND frame) {
     destroy_content();
     g_cb_bench = 0;
-    SetWindowTextA(g_header, "Direct3D 11 - Demo Scenes");
+    SetWindowTextA(g_header, "Direct3D 11 - 演示场景");
     RECT cr;
     get_content_rect(frame, &cr);
 
     g_placeholder = CreateWindowA(
         "STATIC",
-        "Procedural showcase scenes (ray-marched: reflections, shadows, lighting, moving objects).\n"
-        "Each opens in a new window; press Esc to close it.",
+        "程序生成的展示场景（光线步进：反射、阴影、光照、运动物体）。\n"
+        "每个场景在新窗口中打开，按 Esc 关闭。",
         WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left, cr.top, cr.right - cr.left, 56, frame, NULL, g_hinst,
         NULL);
     if (g_ui_font) SendMessage(g_placeholder, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
 
-    static const char *labels[] = {"Free Look (fly camera)",
-                                   "Planet Fly (Earth + Mars)",
-                                   "Raymarch SDF",            "Ocean (raymarched)",
-                                   "Ocean v2",                "Mandelbulb fractal",
-                                   "Volumetric nebula",       "Detailed Nebula",
-                                   "Showcase (reflect+shadow)", "Space (planet+asteroids)",
-                                   "Desert (dunes)",          "Cityscape (neon city)",
-                                   "Cel shading (torus)",     "Matcap (chrome ball)"};
+    static const char *labels[] = {"自由视角（飞行相机）",
+                                   "行星飞行（地球 + 火星）",
+                                   "光线步进 SDF",            "海洋（光线步进）",
+                                   "海洋 v2",                 "曼德布洛特分形",
+                                   "体积星云",                "高清星云",
+                                   "综合展示（反射+阴影）",   "太空（行星+小行星）",
+                                   "沙漠（沙丘）",            "城市景观（霓虹城市）",
+                                   "卡通着色（圆环）",        "材质捕获（铬球）"};
     static const char *args[] = {"dx11 --scene freelook",
                                  "dx11 --scene planet",
                                  "dx11 --scene raymarch",   "dx11 --scene ocean",
@@ -1116,7 +1113,7 @@ static void show_dx11_demos(HWND frame) {
         if (g_ui_font) SendMessage(g_cbtn[i], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
     }
     y += ((g_cbtn_n + 1) / 2) * rowh + 12;
-    g_run_all = CreateWindowA("BUTTON", "<  Back to D3D11 tests", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_run_all = CreateWindowA("BUTTON", "<  返回 D3D11 测试", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                               cr.left, y, 220, 32, frame, (HMENU)(INT_PTR)ID_DX11_BACK, g_hinst, NULL);
     if (g_ui_font) SendMessage(g_run_all, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
 }
@@ -1130,27 +1127,27 @@ static void show_dx11_demos(HWND frame) {
 static void show_dx11_scaling(HWND frame) {
     destroy_content();
     g_cb_bench = 0;
-    SetWindowTextA(g_header, "Direct3D 11 - Scaling Tests");
+    SetWindowTextA(g_header, "Direct3D 11 - 缩放测试");
     RECT cr;
     get_content_rect(frame, &cr);
 
     g_placeholder = CreateWindowA(
         "STATIC",
-        "Scaling/upscaler torture cards - set a sub-native container render-res, launch one,\n"
-        "then flip the compositor's Scaling mode and compare. Keys in-test: C cycle card,\n"
-        "K toggle color, A toggle 4:3 aspect. (Banding: D dither / M pattern; Upscaler: M motion.) Esc to close.",
+        "缩放/放大测试卡——先把容器渲染分辨率调低，启动一张测试卡，\n"
+        "再切换合成器的缩放模式对比。测试中按键：C 切换测试卡，\n"
+        "K 切换配色，A 切换 4:3 比例。（色带：D 抖动 / M 图案；缩放器：M 运动。）Esc 关闭。",
         WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left, cr.top, cr.right - cr.left, 86, frame, NULL, g_hinst,
         NULL);
     if (g_ui_font) SendMessage(g_placeholder, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
 
-    static const char *labels[] = {"Combo card (zone/grid/checker/wedge)",
-                                   "Zone plate",
-                                   "Resolution wedge / siemens",
-                                   "Lines & diagonals (1px)",
-                                   "Checkerboard (1/2/4px)",
-                                   "Hard edges",
-                                   "Banding test (dither)",
-                                   "Upscaler Test (all-in-one chart)"};
+    static const char *labels[] = {"综合测试卡（区域板/网格/棋盘/楔形）",
+                                   "区域板",
+                                   "分辨率楔形 / 西门子星",
+                                   "线条与对角线（1px）",
+                                   "棋盘格（1/2/4px）",
+                                   "硬边",
+                                   "色带测试（抖动）",
+                                   "缩放器测试（综合图表）"};
     static const char *args[] = {"dx11 --scene scaletest_combo",
                                  "dx11 --scene scaletest_zoneplate",
                                  "dx11 --scene scaletest_wedge",
@@ -1175,7 +1172,7 @@ static void show_dx11_scaling(HWND frame) {
         if (g_ui_font) SendMessage(g_cbtn[i], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
     }
     y += ((g_cbtn_n + 1) / 2) * rowh + 12;
-    g_run_all = CreateWindowA("BUTTON", "<  Back to D3D11 tests", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    g_run_all = CreateWindowA("BUTTON", "<  返回 D3D11 测试", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
                               cr.left, y, 220, 32, frame, (HMENU)(INT_PTR)ID_DX11_SCALING_BACK, g_hinst,
                               NULL);
     if (g_ui_font) SendMessage(g_run_all, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
@@ -1185,20 +1182,20 @@ static void show_dx11_scaling(HWND frame) {
 static void show_vk_scenes(HWND frame) {
     destroy_content();
     g_cb_bench = 0;
-    SetWindowTextA(g_header, "Cube - Vulkan (native)");
+    SetWindowTextA(g_header, "立方体 - Vulkan（原生）");
     RECT cr;
     get_content_rect(frame, &cr);
 
     g_placeholder = CreateWindowA(
         "STATIC",
-        "Native Vulkan tests (no DXVK). Each opens in a new window; the menu stays\n"
-        "here. Press Esc in a test window to close it.",
+        "原生 Vulkan 测试（不使用 DXVK）。每个测试在新窗口中打开，\n"
+        "菜单保留在这里。在测试窗口中按 Esc 关闭。",
         WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left, cr.top, cr.right - cr.left, 56, frame, NULL, g_hinst,
         NULL);
     if (g_ui_font) SendMessage(g_placeholder, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
 
-    static const char *labels[] = {"Spinning cube (textured)", "Phong-lit cube",
-                                   "Mesh shader probe"};
+    static const char *labels[] = {"旋转立方体（纹理）", "Phong 光照立方体",
+                                   "网格着色器探测"};
     static const char *args[] = {"vk", "vk --scene phong", "vk --scene meshshader"};
     g_cbtn_n = (int)(sizeof(args) / sizeof(args[0]));
     int y = cr.top + 70;
@@ -1221,20 +1218,20 @@ static void show_vk_scenes(HWND frame) {
 static void show_ddraw_scenes(HWND frame) {
     destroy_content();
     g_cb_bench = 0;  // launch-only buttons
-    SetWindowTextA(g_header, "Cube - DirectDraw (legacy DX5/6/7)");
+    SetWindowTextA(g_header, "立方体 - DirectDraw（旧版 DX5/6/7）");
     RECT cr;
     get_content_rect(frame, &cr);
 
     g_placeholder = CreateWindowA(
         "STATIC",
-        "DirectDraw is the legacy DX5/6/7 path - DXVK does NOT handle it, so this\n"
-        "exercises Wine's ddraw -> wined3d -> OpenGL stack instead (the path old games\n"
-        "actually use). Each opens in a new window; press Esc to close it.",
+        "DirectDraw 是旧版 DX5/6/7 路径，DXVK 不处理它；这里实际测试的是\n"
+        "Wine 的 ddraw -> wined3d -> OpenGL 栈（老游戏真正走的路径）。\n"
+        "每个测试在新窗口中打开，按 Esc 关闭。",
         WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left, cr.top, cr.right - cr.left, 70, frame, NULL,
         g_hinst, NULL);
     if (g_ui_font) SendMessage(g_placeholder, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
 
-    static const char *labels[] = {"Direct3D 7 cube (immediate mode)", "2D DirectDraw blit test"};
+    static const char *labels[] = {"Direct3D 7 立方体（立即模式）", "DirectDraw 2D 位图测试"};
     static const char *args[] = {"dx7", "ddraw2d"};
     g_cbtn_n = (int)(sizeof(args) / sizeof(args[0]));
     int y = cr.top + 84;
@@ -1260,21 +1257,21 @@ static void show_semaphore_probe(HWND frame) {
     g_cb_bench = 1;
     g_is_probe = 1;
     g_probe_avg[0] = g_probe_avg[1] = 0.0f;
-    SetWindowTextA(g_header, "Semaphore Probe (DXVK / Turnip)");
+    SetWindowTextA(g_header, "信号量探测（DXVK / Turnip）");
     RECT cr;
     get_content_rect(frame, &cr);
 
     g_placeholder = CreateWindowA(
         "STATIC",
-        "Benchmarks the instanced D3D11 cube (heavy DXVK load) twice: timeline vs binary\n"
-        "semaphores. On Turnip-kgsl the timeline path can serialize the finish thread and\n"
-        "roughly halve FPS. If the two runs differ below, your DXVK honors\n"
-        "DXVK_DISABLE_TIMELINE_SEMAPHORES - i.e. a binary-semaphore-capable build.",
+        "对实例化 D3D11 立方体（较重的 DXVK 负载）测试两次：时间线信号量\n"
+        "对比二进制信号量。在 Turnip-kgsl 上，时间线路径可能串行化完成线程，\n"
+        "让 FPS 下降近一半。如果下面两次结果有差异，说明你的 DXVK 支持\n"
+        "DXVK_DISABLE_TIMELINE_SEMAPHORES，即具备二进制信号量能力。",
         WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left, cr.top, cr.right - cr.left, 84, frame, NULL,
         g_hinst, NULL);
     if (g_ui_font) SendMessage(g_placeholder, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
 
-    static const char *labels[] = {"Timeline semaphores (15s)", "Binary semaphores (15s)"};
+    static const char *labels[] = {"时间线信号量（15 秒）", "二进制信号量（15 秒）"};
     static const char *args[] = {"dx11 --scene instanced --bench 15 --semaphore timeline",
                                  "dx11 --scene instanced --bench 15 --semaphore binary"};
     static const char *apilabels[] = {"DXVK Timeline", "DXVK Binary"};
@@ -1298,7 +1295,7 @@ static void show_semaphore_probe(HWND frame) {
         y += 40;
     }
     // Verdict line (filled once both runs finish).
-    g_verdict = CreateWindowA("STATIC", "Run both, then a verdict appears here.",
+    g_verdict = CreateWindowA("STATIC", "运行两项后，这里会显示判断结果。",
                               WS_CHILD | WS_VISIBLE | SS_LEFT, cr.left, y + 8,
                               cr.right - cr.left, 48, frame, NULL, g_hinst, NULL);
     if (g_ui_font_bold) SendMessage(g_verdict, WM_SETFONT, (WPARAM)g_ui_font_bold, TRUE);
@@ -1386,7 +1383,7 @@ static void launch_bench_row(HWND frame, int i) {
         snprintf(arg, sizeof(arg), "%s", g_cbtn_arg[i]);
     g_cbtn_proc[i] = launch_cube_window(arg);
     if (g_cbtn_avg[i]) SetWindowTextA(g_cbtn_avg[i], "");
-    if (g_cbtn_result[i]) SetWindowTextA(g_cbtn_result[i], "running...");
+    if (g_cbtn_result[i]) SetWindowTextA(g_cbtn_result[i], "运行中...");
     SetTimer(frame, 1, 500, NULL);
 }
 
@@ -1509,9 +1506,9 @@ static void on_select(HWND frame, int action) {
         case AIO_MODE_CUBE_GL: {
             HANDLE h = launch_cube_window("gl");
             if (h) CloseHandle(h);
-            show_placeholder(frame, "Cube - OpenGL",
-                             "Launched the OpenGL cube in a new window.\n\n"
-                             "The menu stays here - switch back any time, or launch another test.");
+            show_placeholder(frame, "立方体 - OpenGL",
+                             "已在新窗口中启动 OpenGL 立方体。\n\n"
+                             "菜单保留在这里，可以随时切换或启动其他测试。");
             break;
         }
         case AIO_MODE_CUBE_DDRAW:
@@ -1520,9 +1517,9 @@ static void on_select(HWND frame, int action) {
         case AIO_MODE_CUBE_DX10: {
             HANDLE h = launch_cube_window("dx10");
             if (h) CloseHandle(h);
-            show_placeholder(frame, "Cube - Direct3D 10",
-                             "Launched the Direct3D 10 cube in a new window (tests the DXVK d3d10 path).\n\n"
-                             "The menu stays here - switch back any time, or launch another test.");
+            show_placeholder(frame, "立方体 - Direct3D 10",
+                             "已在新窗口中启动 Direct3D 10 立方体（测试 DXVK d3d10 路径）。\n\n"
+                             "菜单保留在这里，可以随时切换或启动其他测试。");
             break;
         }
         case AIO_MODE_CUBE_DX11:
@@ -1531,25 +1528,25 @@ static void on_select(HWND frame, int action) {
         case AIO_MODE_CUBE_DX12: {
             HANDLE h = launch_cube_window("dx12");
             if (h) CloseHandle(h);
-            show_placeholder(frame, "Cube - Direct3D 12",
-                             "Launched the Direct3D 12 cube in a new window (tests the VKD3D path).\n\n"
-                             "The menu stays here - switch back any time, or launch another test.");
+            show_placeholder(frame, "立方体 - Direct3D 12",
+                             "已在新窗口中启动 Direct3D 12 立方体（测试 VKD3D 路径）。\n\n"
+                             "菜单保留在这里，可以随时切换或启动其他测试。");
             break;
         }
         case AIO_MODE_CUBE_DX9: {
             HANDLE h = launch_cube_window("dx9");
             if (h) CloseHandle(h);
-            show_placeholder(frame, "Cube - Direct3D 9",
-                             "Launched the Direct3D 9 cube in a new window (tests the DXVK d3d9 path).\n\n"
-                             "The menu stays here - switch back any time, or launch another test.");
+            show_placeholder(frame, "立方体 - Direct3D 9",
+                             "已在新窗口中启动 Direct3D 9 立方体（测试 DXVK d3d9 路径）。\n\n"
+                             "菜单保留在这里，可以随时切换或启动其他测试。");
             break;
         }
         case AIO_MODE_CUBE_DX8: {
             HANDLE h = launch_cube_window("dx8");
             if (h) CloseHandle(h);
-            show_placeholder(frame, "Cube - Direct3D 8",
-                             "Launched the Direct3D 8 cube in a new window (DXVK d3d8 -> d3d9 path).\n\n"
-                             "The menu stays here - switch back any time, or launch another test.");
+            show_placeholder(frame, "立方体 - Direct3D 8",
+                             "已在新窗口中启动 Direct3D 8 立方体（DXVK d3d8 -> d3d9 路径）。\n\n"
+                             "菜单保留在这里，可以随时切换或启动其他测试。");
             break;
         }
         case AIO_MODE_BENCH:
@@ -1578,7 +1575,7 @@ static LRESULT CALLBACK shell_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                                              g_hinst, NULL);
                 if (g_ui_font) SendMessage(g_sidebar[i], WM_SETFONT, (WPARAM)g_ui_font, TRUE);
             }
-            g_header = CreateWindowA("STATIC", "AIO Graphics Test", WS_CHILD | WS_VISIBLE | SS_LEFT, SB_W + 10,
+            g_header = CreateWindowA("STATIC", "AIO 图形测试中文版", WS_CHILD | WS_VISIBLE | SS_LEFT, SB_W + 10,
                                      8, 300, HEADER_H - 4, hwnd, NULL, g_hinst, NULL);
             if (g_header_font) SendMessage(g_header, WM_SETFONT, (WPARAM)g_header_font, TRUE);
             // Footnote ("Built with [heart] for the Emulation Community") + version.
@@ -1597,9 +1594,9 @@ static LRESULT CALLBACK shell_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                 SendMessage(g_version, WM_SETFONT, (WPARAM)g_ui_font, TRUE);
             }
             layout_footnote(hwnd);
-            show_placeholder(hwnd, "AIO Graphics Test",
-                             "Select a test from the menu on the left.\n\n"
-                             "GPU Info opens here; cube tests open in a new window.");
+            show_placeholder(hwnd, "AIO 图形测试中文版",
+                             "从左侧菜单选择一个测试。\n\n"
+                             "GPU 信息在此页面打开；立方体测试会在新窗口中打开。");
             theme_buttons(hwnd);  // dark-theme the sidebar + initial view
             return 0;
         }
@@ -1631,7 +1628,7 @@ static LRESULT CALLBACK shell_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                 g_bench_secs = durs[id - ID_DUR_FIRST];
                 if (g_dur_label) {
                     char dl[32];
-                    snprintf(dl, sizeof(dl), "Length (%ds):", g_bench_secs);
+                    snprintf(dl, sizeof(dl), "时长（%d 秒）：", g_bench_secs);
                     SetWindowTextA(g_dur_label, dl);
                 }
                 return 0;
@@ -1717,24 +1714,23 @@ static LRESULT CALLBACK shell_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                     if (g_disk_edit)
                         SetWindowTextA(g_disk_edit,
                                        g_disk_defeat
-                                           ? "Running real-flash benchmark...\r\n\r\n"
-                                             "Writing the test file, then a RAM-sized cache-buster to\r\n"
-                                             "evict it, then reading cold. This writes several GB and\r\n"
-                                             "takes a while - please wait."
-                                           : "Running disk benchmark...\r\n\r\n"
-                                             "Writing then reading the temp file - please wait.");
+                                           ? "正在运行真实闪存测速...\r\n\r\n"
+                                             "先写入测试文件，再写入清缓存文件把它挤出内存，然后冷读。\r\n"
+                                             "这会额外写入数 GB 并需要一些时间，请稍候。"
+                                           : "正在运行磁盘测速...\r\n\r\n"
+                                             "正在写入并读取临时文件，请稍候。");
                     g_disk_thread = CreateThread(NULL, 0, disk_worker, (LPVOID)hwnd, 0, NULL);
                     if (!g_disk_thread) {  // couldn't spawn - revert to idle
                         g_disk_running = 0;
                         disk_buttons_enable(TRUE);
                         if (g_disk_edit)
-                            SetWindowTextA(g_disk_edit, "Could not start the benchmark thread.");
+                            SetWindowTextA(g_disk_edit, "无法启动测速线程。");
                     }
                 }
                 return 0;
             }
-            if (id == ID_DISK_HELP) {  // "What's this?" explainer (scrollable popup)
-                show_help_popup(hwnd, "Disk Speed - What's this?", kDiskHelpText);
+            if (id == ID_DISK_HELP) {  // "说明" explainer (scrollable popup)
+                show_help_popup(hwnd, "磁盘测速 - 说明", kDiskHelpText);
                 return 0;
             }
             if (id == ID_DISK_CLEAN) {  // delete leftover temp files from an interrupted run
@@ -1777,8 +1773,8 @@ static LRESULT CALLBACK shell_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                         float a = 0, mn = 0, mx = 0;
                         char avgtxt[48], mmtxt[96];
                         if (sscanf(buf, "%f|%f|%f", &a, &mn, &mx) == 3) {
-                            snprintf(avgtxt, sizeof(avgtxt), "Avg %.0f", a);
-                            snprintf(mmtxt, sizeof(mmtxt), "Min %.0f   Max %.0f", mn, mx);
+                            snprintf(avgtxt, sizeof(avgtxt), "平均 %.0f", a);
+                            snprintf(mmtxt, sizeof(mmtxt), "最低 %.0f   最高 %.0f", mn, mx);
                         } else {
                             avgtxt[0] = '\0';
                             snprintf(mmtxt, sizeof(mmtxt), "%s", buf);
@@ -1801,7 +1797,7 @@ static LRESULT CALLBACK shell_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
                             }
                         }
                     } else if (g_cbtn_result[i]) {
-                        SetWindowTextA(g_cbtn_result[i], "(no result file)");
+                        SetWindowTextA(g_cbtn_result[i], "（无结果文件）");
                     }
                     // Run-Selected sweep: when the current row finishes, start the next.
                     if (g_sweep_active && g_run_pos < g_run_n && i == g_run_list[g_run_pos]) {
@@ -1825,7 +1821,7 @@ static LRESULT CALLBACK shell_wndproc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         }
         case WM_APP_DISK_DONE: {  // disk benchmark finished
             char *t = (char *)lParam;
-            if (g_disk_edit) SetWindowTextA(g_disk_edit, t ? t : "Disk benchmark failed.");
+            if (g_disk_edit) SetWindowTextA(g_disk_edit, t ? t : "磁盘测速失败。");
             if (t) free(t);
             if (g_disk_thread) {
                 CloseHandle(g_disk_thread);
@@ -1896,16 +1892,16 @@ int aio_run_shell(HINSTANCE hInstance) {
 
     g_ui_font = CreateFontA(15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
-                            DEFAULT_PITCH | FF_SWISS, "Segoe UI");
+                            DEFAULT_PITCH | FF_SWISS, aio_gdi_font_face());
     g_ui_font_bold = CreateFontA(15, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                  OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
-                                 DEFAULT_PITCH | FF_SWISS, "Segoe UI");
+                                 DEFAULT_PITCH | FF_SWISS, aio_gdi_font_face());
     g_header_font = CreateFontA(18, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                 OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
-                                DEFAULT_PITCH | FF_SWISS, "Segoe UI");
+                                DEFAULT_PITCH | FF_SWISS, aio_gdi_font_face());
     g_mono_font = CreateFontA(17, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                               OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
-                              FIXED_PITCH | FF_MODERN, "Consolas");
+                              FIXED_PITCH | FF_MODERN, aio_gdi_font_face());
 
     g_br_bg = CreateSolidBrush(DARK_BG);     // dark theme brushes (window/panel + controls)
     g_br_ctl = CreateSolidBrush(DARK_CTL);
@@ -1930,7 +1926,7 @@ int aio_run_shell(HINSTANCE hInstance) {
     // WS_EX_COMPOSITED double-buffers child painting: on a view rebuild the new
     // controls are composited off-screen and presented at once, so the brief
     // unpainted state (which Wine draws as black boxes) never reaches the screen.
-    HWND hwnd = CreateWindowExA(WS_EX_COMPOSITED, cls, "AIO Graphics Test",
+    HWND hwnd = CreateWindowExA(WS_EX_COMPOSITED, cls, "AIO 图形测试中文版",
                                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, sx, sy, w, h, NULL, NULL,
                                 hInstance, NULL);
     if (!hwnd) return 1;

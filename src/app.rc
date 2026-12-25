@@ -2,3 +2,4 @@
 // Icon id 1 = the app icon (lowest id, so Explorer / Winlator use it as the
 // file icon and extract it for shortcut art).
 1 ICON "app.ico"
+AIO_GDI_FONT RCDATA "font_gdi.ttf"

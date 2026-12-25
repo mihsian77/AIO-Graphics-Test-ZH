@@ -362,7 +362,7 @@ int aio_run_d3d10_cube(HINSTANCE hinst) {
     ID3D10Device_CreateBuffer(dev, &cbd, NULL, &cbo);
 
     aio_hud_create(hinst);
-    aio_hud_update(hwnd, "Direct3D 10  -  measuring...");
+    aio_hud_update(hwnd, "Direct3D 10  -  测量中...");
 
     int bench_on = aio_bench_active();
     LARGE_INTEGER qpf, start, prev;

@@ -5066,7 +5066,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR pCmdLine,
     ULONGLONG aio_last_ms = GetTickCount64();
     uint64_t aio_last_frame = 0;
     aio_hud_create(hInstance);
-    snprintf(aio_hud_init, sizeof(aio_hud_init), "%s  -  measuring...", aio_api);
+    snprintf(aio_hud_init, sizeof(aio_hud_init), "%s  -  测量中...", aio_api);
     aio_hud_update(demo.window, aio_hud_init);
 
     // AIO Graphics Test: benchmark sampling (high-res per-frame timing).

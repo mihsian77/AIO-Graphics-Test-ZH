@@ -273,7 +273,7 @@ static int run_dd7(HINSTANCE hinst, HWND hwnd, IDirectDraw7 *dd, IDirectDrawSurf
     build_lvert_cube(verts);
 
     aio_hud_create(hinst);
-    aio_hud_update(hwnd, "Direct3D 7 (DirectDraw)  -  measuring...");
+    aio_hud_update(hwnd, "Direct3D 7 (DirectDraw)  -  测量中...");
 
     int bench_on = aio_bench_active();
     LARGE_INTEGER qpf, start, prev;
@@ -363,7 +363,7 @@ static int run_dd7(HINSTANCE hinst, HWND hwnd, IDirectDraw7 *dd, IDirectDrawSurf
 static int run_dd2d(HINSTANCE hinst, HWND hwnd, IDirectDraw7 *dd, IDirectDrawSurface7 *primary,
                     IDirectDrawSurface7 *backbuf, const char *api) {
     aio_hud_create(hinst);
-    aio_hud_update(hwnd, "DirectDraw 2D  -  measuring...");
+    aio_hud_update(hwnd, "DirectDraw 2D  -  测量中...");
 
     int bench_on = aio_bench_active();
     LARGE_INTEGER qpf, start, prev;

@@ -36,25 +36,28 @@ BTC_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 FIXED_EPOCH = 0
 
 
-def collect_chars(src_dir):
+def collect_chars(src_dirs):
     """Scan source files and return the set of chars to include."""
+    if isinstance(src_dirs, str):
+        src_dirs = [src_dirs]
     chars = set()
-    for root, _dirs, files in os.walk(src_dir):
-        for fn in files:
-            if not fn.endswith((".c", ".cpp", ".h", ".hpp", ".inc")):
-                continue
-            path = os.path.join(root, fn)
-            try:
-                with open(path, "r", encoding="utf-8", errors="replace") as f:
-                    text = f.read()
-            except OSError:
-                continue
-            for ch in text:
-                cp = ord(ch)
-                if cp >= 0x20 and cp < 0x7f:
-                    chars.add(ch)
-                elif cp >= 0x80:
-                    chars.add(ch)
+    for src_dir in src_dirs:
+        for root, _dirs, files in os.walk(src_dir):
+            for fn in files:
+                if not fn.endswith((".c", ".cpp", ".h", ".hpp", ".inc")):
+                    continue
+                path = os.path.join(root, fn)
+                try:
+                    with open(path, "r", encoding="utf-8", errors="replace") as f:
+                        text = f.read()
+                except OSError:
+                    continue
+                for ch in text:
+                    cp = ord(ch)
+                    if cp >= 0x20 and cp < 0x7f:
+                        chars.add(ch)
+                    elif cp >= 0x80:
+                        chars.add(ch)
     # Always include the full ASCII printable range (dynamic text).
     for cp in range(0x20, 0x7f):
         chars.add(chr(cp))
@@ -62,7 +65,6 @@ def collect_chars(src_dir):
     for ch in "，。、；：？！“”‘’（）【】《》—…·～￥":
         chars.add(ch)
     return chars
-
 
 def subset_font(ttc_path, font_number, chars, out_ttf):
     """Subset the TTC face to the given char set; returns output size."""
@@ -114,19 +116,21 @@ def main():
     ap = argparse.ArgumentParser(description="Generate embedded CJK font header")
     ap.add_argument("--ttc", required=True, help="Path to NotoSansCJK-Regular.ttc")
     ap.add_argument("--font-number", type=int, default=2, help="TTC face index (2 = SC)")
-    ap.add_argument("--src", default="src", help="Source directory to scan for chars")
+    ap.add_argument("--src", action="append", default=None, help="Source directory to scan for chars (repeatable)")
     ap.add_argument("--out", default="src/font_cjk.inc", help="Output header path")
     ap.add_argument("--symbol", default="CJKFont",
                     help="Base symbol name (tool appends _compressed_data_base85)")
     ap.add_argument("--keep-ttf", default=None, help="Optional path to keep subsetted TTF")
+    ap.add_argument("--raw-out", default=None, help="Optional path to copy the raw subsetted TTF (for GDI/RCDATA)")
     args = ap.parse_args()
 
+    src_dirs = args.src or ["src"]
     # 1. Collect chars.
-    chars = collect_chars(args.src)
-    print(f"[1/4] Collected {len(chars)} unique characters from {args.src}/")
+    chars = collect_chars(src_dirs)
+    print(f"[1/4] Collected {len(chars)} unique characters from {', '.join(src_dirs)}/")
 
     # 2. Subset font into a temp TTF (or user-provided path).
-    tmp_ttf = args.keep_ttf or os.path.join(tempfile.gettempdir(), "aio_cjk_subset.ttf")
+    tmp_ttf = args.raw_out or args.keep_ttf or os.path.join(tempfile.gettempdir(), "aio_cjk_subset.ttf")
     raw_size = subset_font(args.ttc, args.font_number, chars, tmp_ttf)
     print(f"[2/4] Subsetted font: {raw_size} bytes -> {tmp_ttf}")
 
@@ -151,7 +155,9 @@ def main():
         f.write("\n".join(header) + "\n" + body)
     print(f"[4/4] Header written: {args.out}")
 
-    if not args.keep_ttf and os.path.exists(tmp_ttf):
+    if args.raw_out:
+        print(f"Raw subset kept: {args.raw_out}")
+    if not args.keep_ttf and not args.raw_out and os.path.exists(tmp_ttf):
         os.remove(tmp_ttf)
     var_name = f"{args.symbol}_compressed_data_base85"
     print(f"Done. Variable: {var_name}")
