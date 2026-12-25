@@ -4251,6 +4251,10 @@ static void demo_init(struct demo *demo, int argc, char **argv) {
 // shell overwrites it per-theme. Single definition for all embed backends.
 float aio_embed_clear_rgb[3] = {8.0f / 255.0f, 12.0f / 255.0f, 17.0f / 255.0f};
 
+#include "hr_text.h"
+// Last failing HRESULT of an embedded DirectX backend's init (see hr_text.h).
+HRESULT aio_embed_hr = S_OK;
+
 typedef struct {
     float pos[3];
     float col[3];
@@ -4432,6 +4436,9 @@ int aio_vk_embed_init(int w, int h) {
     if (ngpu > 16) ngpu = 16;
     vkEnumeratePhysicalDevices(g_vke.inst, &ngpu, gpus);
     g_vke.gpu = gpus[0];
+    VkPhysicalDeviceProperties props;
+    vkGetPhysicalDeviceProperties(g_vke.gpu, &props);
+    aio_report_adapter("Vulkan", props.deviceName, NULL);
     vkGetPhysicalDeviceMemoryProperties(g_vke.gpu, &g_vke.memprops);
 
     uint32_t nqf = 0;

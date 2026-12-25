@@ -24,6 +24,10 @@
 #include <windows.h>
 #include <d3d11.h>
 #include <dxgi.h>
+#include <dxgi1_4.h>
+#include <d3d12.h>
+#include <winver.h>
+#include <vector>
 #include <d3dcompiler.h>
 #include <GL/gl.h>  // OpenGL fallback host (WGL context + GL upload texture)
 #include <cstdint>
@@ -56,6 +60,7 @@ static HostMode g_host = HOST_D3D11;
 #include "menu.h"  // AIO_VERSION
 #include "cube_d3d11_scene.h"  // Phase 2: embed the DX11 scene registry in the viewport
 #include "cube_embed.h"        // Phase 4: embed the cross-API backends via offscreen readback
+#include "hr_text.h"           // aio_embed_hr, aio_hr_text
 #include "hdr_scene.h"         // HDR test card (owns the swapchain while selected)
 #include <algorithm>           // std::sort for the percentile lows
 
@@ -480,6 +485,92 @@ static void release_rtv() {
     }
 }
 
+struct RendererInfo {
+    const char *api;
+    const char *wrapper;
+    char gpu[512];
+};
+static RendererInfo shell_renderer{}, embed_renderer{};
+
+// Inspect the module implementing this device method, not other DLLs loaded by
+// the shell or a previous benchmark. DXVK, vkd3d-proton,
+// D7VK and Wine brand ProductName.
+static const char *wrapper_for_method(const void *method) {
+    HMODULE module;
+    wchar_t file[32768];
+    if (!method || !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+            GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)method, &module))
+        return nullptr;
+    DWORD len = GetModuleFileNameW(module, file, _countof(file));
+    if (!len || len >= _countof(file)) return nullptr;
+    DWORD size = GetFileVersionInfoSizeW(file, nullptr);
+    if (!size) return nullptr;
+    std::vector<BYTE> data(size);
+    if (!GetFileVersionInfoW(file, 0, size, data.data())) return nullptr;
+    struct Translation { WORD lang, cp; };
+    Translation *langs;
+    UINT bytes;
+    if (!VerQueryValueW(data.data(), L"\\VarFileInfo\\Translation", (void **)&langs, &bytes))
+        return nullptr;
+    for (UINT i = 0; i < bytes / sizeof(*langs); ++i) {
+        wchar_t key[64], *product;
+        UINT chars;
+        swprintf(key, _countof(key), L"\\StringFileInfo\\%04x%04x\\ProductName",
+                 langs[i].lang, langs[i].cp);
+        if (!VerQueryValueW(data.data(), key, (void **)&product, &chars) || !chars) continue;
+        if (!_wcsicmp(product, L"DXVK")) return "DXVK";
+        if (!_wcsicmp(product, L"vkd3d-proton") || !_wcsicmp(product, L"vkd3d")) return "VKD3D";
+        if (!_wcsicmp(product, L"D7VK")) return "D7VK";
+        if (!_wcsicmp(product, L"Wine")) return "WineD3D";
+    }
+    return nullptr;
+}
+
+void aio_report_adapter(const char *api, const char *gpu, const void *method) {
+    RendererInfo &r = strcmp(api, "Direct3D 11") == 0 ? shell_renderer : embed_renderer;
+    r.api = api;
+    r.wrapper = wrapper_for_method(method);
+    if (!strcmp(api, "OpenGL") && gpu && !_strnicmp(gpu, "zink", 4)) r.wrapper = "Zink";
+    snprintf(r.gpu, sizeof(r.gpu), "%s", gpu && *gpu ? gpu : "Unknown");
+}
+
+static void report_dxgi_adapter(const char *api, IDXGIAdapter *adapter, IUnknown *device) {
+    char name[512] = {};
+    DXGI_ADAPTER_DESC desc;
+    if (adapter && SUCCEEDED(adapter->GetDesc(&desc)))
+        WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof(name), nullptr, nullptr);
+    // IUnknown is the first three slots in every device vtable.
+    aio_report_adapter(api, name, (*reinterpret_cast<void ***>(device))[0]);
+}
+
+void aio_report_dxgi_device(const char *api, void *ptr) {
+    auto *device = static_cast<IUnknown *>(ptr);
+    IDXGIDevice *dxgi = nullptr;
+    IDXGIAdapter *adapter = nullptr;
+    if (SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&dxgi)))) {
+        dxgi->GetAdapter(&adapter);
+        dxgi->Release();
+    }
+    report_dxgi_adapter(api, adapter, device);
+    if (adapter) adapter->Release();
+}
+
+void aio_report_d3d12_device(void *ptr) {
+    auto *device = static_cast<ID3D12Device *>(ptr);
+    HMODULE dxgi = LoadLibraryW(L"dxgi.dll");
+    auto create = dxgi ? reinterpret_cast<decltype(&CreateDXGIFactory1)>(
+        GetProcAddress(dxgi, "CreateDXGIFactory1")) : nullptr;
+    IDXGIFactory4 *factory = nullptr;
+    IDXGIAdapter *adapter = nullptr;
+    if (create && SUCCEEDED(create(IID_PPV_ARGS(&factory)))) {
+        factory->EnumAdapterByLuid(device->GetAdapterLuid(), IID_PPV_ARGS(&adapter));
+        factory->Release();
+    }
+    report_dxgi_adapter("Direct3D 12", adapter, device);
+    if (adapter) adapter->Release();
+    if (dxgi) FreeLibrary(dxgi);
+}
+
 static bool create_device(HWND hwnd) {
     HMODULE d3d11 = LoadLibraryA("d3d11.dll");
     PFN_D3D11CreateDeviceAndSwapChain_t create =
@@ -507,6 +598,7 @@ static bool create_device(HWND hwnd) {
                         (UINT)(sizeof(want) / sizeof(want[0])), D3D11_SDK_VERSION, &scd, &g_swap,
                         &g_dev, &got, &g_ctx);
     if (FAILED(hr)) return false;
+    aio_report_dxgi_device("Direct3D 11", g_dev);
     create_rtv();
     create_timing_queries();
     return true;
@@ -617,7 +709,7 @@ static inline ImU32 hue_col(int h) { return h == H_TOOL ? PAL.accent : g_hue[h];
 // Fonts.
 static ImFont *g_ui = nullptr;       // Inter 14 - row names
 static ImFont *g_ui_big = nullptr;   // Inter 19 - title
-static ImFont *g_mono = nullptr;     // Cascadia 12 - data / values / fps hints
+static ImFont *g_mono = nullptr;     // Cascadia 12 - data / values
 static ImFont *g_mono_sm = nullptr;  // Cascadia 10 - group headers / telemetry keys
 static ImFont *g_mono_bg = nullptr;  // Cascadia 20 - HUD FPS
 static ImFont *g_bold = nullptr;     // Noto Sans CJK Medium 13 - titles / selected rows
@@ -695,86 +787,83 @@ static void apply_theme(bool dark) {
 // ===========================================================================
 // Test catalog - sourced from the real code (menu.c g_items + cube.c routing;
 // cube_d3d11.c kScenes[] split the way menu.c's show_dx11_scenes / _demos /
-// _scaling group them). fps values are representative device numbers (mockup
-// style). Tools carry no fps and hide the HUD/telemetry.
+// _scaling group them). Tools hide the HUD/telemetry.
 // ===========================================================================
 struct Test {
     const char *name;     // menu row / grid tile name
     const char *api;      // HUD API label
-    const char *path;     // telemetry "Translation path" (nullptr for tools)
     const char *present;  // telemetry "Present" (nullptr -> default FIFO)
     int hue;
-    int fps;              // 0 = no fps hint (tools)
     bool tool;            // hide HUD + telemetry, show tool placeholder
 };
 struct Group { const char *name; const Test *items; int n; };
 
 static const Test kBackends[] = {
-    {"Vulkan", "Vulkan", "vulkan-1 -> Turnip", "FIFO（垂直同步）", H_VK, 1420, false},
-    {"OpenGL", "OpenGL", "opengl32 -> Zink -> Vulkan", "wglSwapInterval 0", H_GL, 519, false},
-    {"Direct3D 12", "Direct3D 12", "d3d12 -> VKD3D -> Turnip", "Flip-Discard（垂直同步）", H_DX12, 850, false},
-    {"Direct3D 11", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 3192, false},
-    {"Direct3D 10", "Direct3D 10", "d3d10 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX10, 2604, false},
-    {"Direct3D 9", "Direct3D 9", "d3d9 -> DXVK -> Turnip", "Immediate", H_DX9, 1175, false},
-    {"Direct3D 8", "Direct3D 8", "d3d8 -> d3d9 -> DXVK", "Immediate", H_DX8, 603, false},
-    {"DirectDraw (DX7)", "DirectDraw", "ddraw -> DXVK -> Turnip", "Blt 翻转", H_DDRAW, 884, false},
+    {"Vulkan", "Vulkan", "FIFO（垂直同步）", H_VK, false},
+    {"OpenGL", "OpenGL", "wglSwapInterval 0", H_GL, false},
+    {"Direct3D 12", "Direct3D 12", "Flip-Discard（垂直同步）", H_DX12, false},
+    {"Direct3D 11", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"Direct3D 10", "Direct3D 10", "FIFO（垂直同步）", H_DX10, false},
+    {"Direct3D 9", "Direct3D 9", "Immediate", H_DX9, false},
+    {"Direct3D 8", "Direct3D 8", "Immediate", H_DX8, false},
+    {"DirectDraw (DX7)", "DirectDraw", "Blt 翻转", H_DDRAW, false},
 };
 static const Test kScenes[] = {
-    {"旋转立方体", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 3192, false},
-    {"纹理贴图", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 3110, false},
-    {"实例化绘制 512x", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 3114, false},
-    {"曲面细分", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 3185, false},
-    {"计算着色器粒子", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 2303, false},
-    {"几何着色器爆炸", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 2870, false},
-    {"原子操作（GPU Atomics）", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 2540, false},
-    {"海豚", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 3032, false},
-    {"色带测试", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 3180, false},
-    {"绘制压力 128", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 2410, false},
-    {"绘制压力 256", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 1780, false},
-    {"绘制压力 512", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 1140, false},
-    {"绘制压力 1024", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 632, false},
-    {"绘制压力 2048", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 331, false},
+    {"旋转立方体", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"纹理贴图", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"实例化绘制 512x", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"曲面细分", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"计算着色器粒子", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"几何着色器爆炸", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"原子操作（GPU Atomics）", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"海豚", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"色带测试", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"绘制压力 128", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"绘制压力 256", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"绘制压力 512", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"绘制压力 1024", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"绘制压力 2048", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
 };
 static const Test kDemos[] = {
-    {"自由视角", "Direct3D 11", "raymarch  d3d11 -> DXVK", "FIFO（垂直同步）", H_DEMO, 80, false},
-    {"行星飞行", "Direct3D 11", "raymarch  d3d11 -> DXVK", "FIFO（垂直同步）", H_DEMO, 76, false},
-    {"光线步进", "Direct3D 11", "raymarch  d3d11 -> DXVK", "FIFO（垂直同步）", H_DEMO, 88, false},
-    {"海洋", "Direct3D 11", "raymarch  d3d11 -> DXVK", "FIFO（垂直同步）", H_DEMO, 74, false},
-    {"海洋 v2", "Direct3D 11", "raymarch  d3d11 -> DXVK", "FIFO（垂直同步）", H_DEMO, 68, false},
-    {"曼德布洛特集", "Direct3D 11", "raymarch  d3d11 -> DXVK", "FIFO（垂直同步）", H_DEMO, 52, false},
-    {"星云", "Direct3D 11", "raymarch  d3d11 -> DXVK", "FIFO（垂直同步）", H_DEMO, 90, false},
-    {"星云高清", "Direct3D 11", "raymarch  d3d11 -> DXVK", "FIFO（垂直同步）", H_DEMO, 61, false},
-    {"综合展示", "Direct3D 11", "raymarch  d3d11 -> DXVK", "FIFO（垂直同步）", H_DEMO, 70, false},
-    {"太空", "Direct3D 11", "raymarch  d3d11 -> DXVK", "FIFO（垂直同步）", H_DEMO, 120, false},
-    {"沙漠", "Direct3D 11", "raymarch  d3d11 -> DXVK", "FIFO（垂直同步）", H_DEMO, 82, false},
-    {"城市景观", "Direct3D 11", "raymarch  d3d11 -> DXVK", "FIFO（垂直同步）", H_DEMO, 66, false},
-    {"卡通着色", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DEMO, 240, false},
-    {"材质捕获", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DEMO, 256, false},
+    {"自由视角", "Direct3D 11", "FIFO（垂直同步）", H_DEMO, false},
+    {"行星飞行", "Direct3D 11", "FIFO（垂直同步）", H_DEMO, false},
+    {"光线步进", "Direct3D 11", "FIFO（垂直同步）", H_DEMO, false},
+    {"海洋", "Direct3D 11", "FIFO（垂直同步）", H_DEMO, false},
+    {"海洋 v2", "Direct3D 11", "FIFO（垂直同步）", H_DEMO, false},
+    {"曼德布洛特集", "Direct3D 11", "FIFO（垂直同步）", H_DEMO, false},
+    {"星云", "Direct3D 11", "FIFO（垂直同步）", H_DEMO, false},
+    {"星云高清", "Direct3D 11", "FIFO（垂直同步）", H_DEMO, false},
+    {"综合展示", "Direct3D 11", "FIFO（垂直同步）", H_DEMO, false},
+    {"太空", "Direct3D 11", "FIFO（垂直同步）", H_DEMO, false},
+    {"沙漠", "Direct3D 11", "FIFO（垂直同步）", H_DEMO, false},
+    {"城市景观", "Direct3D 11", "FIFO（垂直同步）", H_DEMO, false},
+    {"卡通着色", "Direct3D 11", "FIFO（垂直同步）", H_DEMO, false},
+    {"材质捕获", "Direct3D 11", "FIFO（垂直同步）", H_DEMO, false},
 };
 static const Test kScaling[] = {
-    {"综合测试卡", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 3190, false},
-    {"区域板", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 3200, false},
-    {"分辨率楔形", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 3195, false},
-    {"线条与对角线", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 3188, false},
-    {"棋盘格", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 3192, false},
-    {"硬边", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 3186, false},
-    {"色带测试", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 3180, false},
-    {"缩放器测试", "Direct3D 11", "d3d11 -> DXVK -> Turnip", "FIFO（垂直同步）", H_DX11, 0, false},
+    {"综合测试卡", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"区域板", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"分辨率楔形", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"线条与对角线", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"棋盘格", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"硬边", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"色带测试", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
+    {"缩放器测试", "Direct3D 11", "FIFO（垂直同步）", H_DX11, false},
     // 在独立窗口中打开（第二个进程）：--cube dx12 --scene npu。
-    {"NPU 缩放器测试", "Direct3D 12", "d3d12 -> VKD3D -> 应用缩放器", "Flip-Discard（垂直同步）", H_DX12, 0, true},
+    {"NPU 缩放器测试", "Direct3D 12", "Flip-Discard（垂直同步）", H_DX12, true},
 };
 static const Test kTools[] = {
-    {"GPU 信息", "GPU Info", nullptr, nullptr, H_TOOL, 0, true},
-    {"基准测试", "Benchmark", nullptr, nullptr, H_TOOL, 0, true},
-    {"磁盘测速", "Disk Speed", nullptr, nullptr, H_TOOL, 0, true},
+    {"GPU 信息", "GPU Info", nullptr, H_TOOL, true},
+    {"基准测试", "Benchmark", nullptr, H_TOOL, true},
+    {"磁盘测速", "Disk Speed", nullptr, H_TOOL, true},
 };
 // Display tests. "HDR" is the D3D11 HDR10 test card (hdr_scene.cpp): not a
 // kScenes[] entry, because it swaps its own flip-model swapchain in while selected.
 // "Cursor Test" (tools/cursor-test/cursortest.c) needs a plain window of its own, so
 // its pane opens it as a second process of this exe (--cursortest).
 static const Test kDisplay[] = {
-    {"HDR", "Direct3D 11", "d3d11 -> DXGI HDR10 -> DXVK", "Flip-Discard（垂直同步）", H_DX11, 0, false},
-    {"光标测试", "Cursor Test", nullptr, nullptr, H_TOOL, 0, true},
+    {"HDR", "Direct3D 11", "Flip-Discard（垂直同步）", H_DX11, false},
+    {"光标测试", "Cursor Test", nullptr, H_TOOL, true},
 };
 static const Group kGroups[] = {
     {"图形后端", kBackends, (int)(sizeof(kBackends) / sizeof(kBackends[0]))},
@@ -848,6 +937,22 @@ static int g_cur_scene = -1;     // cube kScenes[] index currently init'd (-1 = 
 static int g_cur_draws = 0;      // draw-stress count baked into the current init
 static bool g_scene_ok = false;  // last init succeeded
 static bool g_scene_live = false;  // draw the offscreen image this frame
+
+static RendererInfo active_renderer(const Test *test) {
+    const RendererInfo &r = !strcmp(test->api, "Direct3D 11") ? shell_renderer : embed_renderer;
+    if ((g_scene_live || aio_hdr_is_active()) && r.api && !strcmp(r.api, test->api)) return r;
+    RendererInfo unknown = {};
+    unknown.api = test->api;
+    snprintf(unknown.gpu, sizeof(unknown.gpu), "Unknown");
+    return unknown;
+}
+
+static void renderer_path(const RendererInfo &r, char *out, size_t cap) {
+    // WineD3D may draw through OpenGL or Vulkan, so the path stops there.
+    if (r.wrapper && !strcmp(r.wrapper, "WineD3D")) snprintf(out, cap, "%s -> %s", r.api, r.wrapper);
+    else if (r.wrapper) snprintf(out, cap, "%s -> %s -> Vulkan", r.api, r.wrapper);
+    else snprintf(out, cap, "%s", r.api);
+}
 
 // ---- Real render-rate instrumentation (Phase 3) -------------------------------
 // A D3D11 timestamp-disjoint query pair brackets JUST the embedded scene's draws
@@ -1297,11 +1402,14 @@ static void drive_embed_backend(const AioEmbedBackend *bk, int w, int h, double 
         g_embed_active = bk;
         snprintf(dbg, sizeof(dbg), "switch: init begin (%dx%d)", w, h);
         aio_diag_log(dbg);
+        aio_embed_hr = S_OK;
         g_embed_ok = (bk->init(w, h) == 0);
-        snprintf(dbg, sizeof(dbg), "switch: init end, ok=%d", (int)g_embed_ok);
+        snprintf(dbg, sizeof(dbg), "switch: init end, ok=%d hr=0x%08lX", (int)g_embed_ok,
+                 g_embed_ok ? 0ul : (unsigned long)aio_embed_hr);
         aio_diag_log(dbg);
         g_embed_bw = w; g_embed_bh = h;
     } else if (g_embed_ok && (w != g_embed_bw || h != g_embed_bh)) {
+        aio_embed_hr = S_OK;
         g_embed_ok = (bk->resize(w, h) == 0);
         g_embed_bw = w; g_embed_bh = h;
     }
@@ -1845,7 +1953,9 @@ static DWORD WINAPI disk_run_thread(LPVOID) {
     return 0;
 }
 static void disk_run_kick() {
-    if (InterlockedCompareExchange(&g_disk_state, TQ_RUNNING, TQ_IDLE) == TQ_IDLE) {
+    // From DONE as well as IDLE, so a second run works. Only the UI thread starts runs.
+    if (InterlockedExchange(&g_disk_state, TQ_RUNNING) != TQ_RUNNING) {
+        if (g_disk_thread) { CloseHandle(g_disk_thread); g_disk_thread = nullptr; }
         g_disk_run_mb = kDiskSizes[g_disk_size_idx];
         memset((void *)&g_disk_prog, 0, sizeof(g_disk_prog));
         g_disk_thread = CreateThread(nullptr, 0, disk_run_thread, nullptr, 0, nullptr);
@@ -2885,7 +2995,9 @@ static void draw_disk_pane(ImVec2 o, float w, float h) {
     if (st == TQ_RUNNING) {
         // Cancel instead of a dead disabled button: a real-flash run writes
         // multi-GB files, and closing the app mid-run used to leave them behind.
-        if (screen_button("##dcancel", ImVec2(bx, cy), ImVec2(64, 26), "取消", false, true))
+        bool stopping = g_disk_prog.cancel != 0;
+        if (screen_button("##dcancel", ImVec2(bx, cy), ImVec2(64, 26), stopping ? "..." : "取消", false,
+                          !stopping) && !stopping)
             g_disk_prog.cancel = 1;
         if (g_disk_prog.cancel)
             snprintf(g_disk_cleanup_msg, sizeof(g_disk_cleanup_msg),
@@ -3248,7 +3360,15 @@ static void draw_viewport(ImDrawList *dl, ImVec2 o, float w, float h, float fps,
         float tw = text_w(g_ui_big, 22.0f, line1);
         text_at(dl, g_ui_big, 22.0f, ImVec2(o.x + (w - tw) * 0.5f, o.y + h * 0.5f - 30.0f),
                 PAL.text, line1);  // theme-aware (empty backdrop follows theme)
-        const char *sub = "缺少此 API 的驱动（DXVK / VKD3D 等）";
+        // With an error code the API's DLL did load, so say what it answered instead.
+        char sub[192];
+        if (FAILED(aio_embed_hr)) {
+            char code[64];
+            aio_hr_text(aio_embed_hr, code, sizeof(code));
+            snprintf(sub, sizeof(sub), "已加载，但启动失败：%s", code);
+        } else {
+            snprintf(sub, sizeof(sub), "缺少此 API 的驱动（DXVK / VKD3D 等）");
+        }
         float sw = text_w(g_mono, 12.0f, sub);
         text_at(dl, g_mono, 12.0f, ImVec2(o.x + (w - sw) * 0.5f, o.y + h * 0.5f + 6.0f),
                 PAL.muted, sub);
@@ -3321,44 +3441,19 @@ static void draw_viewport(ImDrawList *dl, ImVec2 o, float w, float h, float fps,
     const char *present_v =
         g_scene_live ? (g_present_vsync ? "FIFO（垂直同步）" : "不限制（0）")
                      : (g_sel->present ? g_sel->present : "FIFO（垂直同步）");
-    // GPU name: real Vulkan physical device (background thread). With an 8 s
-    // timeout: if vkCreateInstance wedges (broken DXVK / no ICD) we don't sit on
-    // "Querying..." forever — fall back to the GL_RENDERER string (always available
-    // once the WGL context exists) or show "GPU 超时". Software renderers (llvmpipe)
-    // get a red warning colour so the user knows there is no real GPU.
-    static char gpu_buf[256] = "";
+    RendererInfo renderer = active_renderer(g_sel);
+    char path[96];
+    renderer_path(renderer, path, sizeof(path));
     static char cpu_buf[128] = "";
-    bool gpu_done = (g_gpu_state == TQ_DONE);
-    bool gpu_timed_out = (!gpu_done && g_gpu_query_start_tick > 0 &&
-                           (GetTickCount64() - g_gpu_query_start_tick) > kGpuQueryTimeoutMs);
-    const char *gpu_v;
-    bool gpu_software = false;
-    if (gpu_done && g_vkinfo.ok && g_vkinfo.device[0]) {
-        gpu_v = g_vkinfo.device;
-        gpu_software = (g_vkinfo.software != 0);
-    } else if (gpu_done) {
-        gpu_v = "未知 GPU";
-    } else if (gpu_timed_out) {
-        // Fall back to GL renderer if the WGL query finished (it runs in the same
-        // background thread, after the Vulkan query — but if Vulkan wedged, GL may
-        // still be OK because the thread does Vk first then GL). If neither, show
-        // the timeout explicitly.
-        if (g_glinfo.ok && g_glinfo.renderer[0]) {
-            snprintf(gpu_buf, sizeof(gpu_buf), "%s (GL)", g_glinfo.renderer);
-            gpu_v = gpu_buf;
-        } else {
-            gpu_v = "GPU 超时";
-        }
-    } else {
-        gpu_v = "查询中...";
-    }
+    const char *gpu_v = (renderer.gpu[0] && strcmp(renderer.gpu, "Unknown") != 0) ? renderer.gpu : "未知 GPU";
+    bool gpu_software = (g_gpu_state == TQ_DONE && g_vkinfo.ok && g_vkinfo.software != 0) ||
+                        strstr(gpu_v, "llvmpipe") || strstr(gpu_v, "softpipe") ||
+                        strstr(gpu_v, "swrast") || strstr(gpu_v, "SwiftShader");
 
     // CPU: model + core count. Trim long brand strings (some Intel/AMD names are
     // 60+ chars) to keep the telemetry strip compact.
     if (g_cpuinfo.ok && g_cpuinfo.name[0]) {
         const char *cpu_name = g_cpuinfo.name;
-        // Full name lives on the GPU Info page; the strip gets a short form. 30 was
-        // still wide enough to run under the version watermark.
         size_t L = strlen(cpu_name);
         if (L > 18) {
             snprintf(cpu_buf, sizeof(cpu_buf), "%.15s… (%d核)", cpu_name, g_cpuinfo.cores);
@@ -3372,11 +3467,7 @@ static void draw_viewport(ImDrawList *dl, ImVec2 o, float w, float h, float fps,
     Cell cells[] = {
         {"分辨率", resbuf, false},
         {"呈现模式", present_v, false},
-        // The path string is a per-row constant from the test table, not something
-        // probed at runtime (on a plain Wine prefix D3D11 goes through wined3d ->
-        // OpenGL, but the row still says DXVK -> Turnip). Label it as an expectation
-        // so it does not read as measured fact.
-        {"预期路径", g_sel->path ? g_sel->path : "-", true},
+        {"渲染路径", path, true},
         {"GPU", gpu_v, false},
         {"CPU", cpu_buf, false},
     };
@@ -3465,27 +3556,9 @@ static void menu_row(const Test *t, const char *group, float w) {
     float cy = p.y + ROWH * 0.5f;
     chip(dl, ImVec2(p.x + 13.0f, cy), 4.5f, hue_col(t->hue));
     ImVec2 np(p.x + 27.0f, cy - 7.0f);
-    float fpsRight = mx.x - 10.0f;
-    if (t->fps) {
-        char nb[16];
-        snprintf(nb, sizeof(nb), "%d", t->fps);
-        const char *pre = "参考";
-        const char *unit = "fps";
-        float pw = text_w(g_mono, 10.0f, pre), nw = text_w(g_mono, 11.5f, nb),
-              uw = text_w(g_mono, 10.0f, unit);
-        float gap = 4.0f;
-        float right = mx.x - 10.0f;
-        float start = right - (pw + gap + nw + gap + uw);
-        text_at(dl, g_mono, 10.0f, ImVec2(start, cy - 5.0f), PAL.muted, pre);
-        text_at(dl, g_mono, 11.5f, ImVec2(start + pw + gap, cy - 6.0f), PAL.scrText, nb);
-        text_at(dl, g_mono, 10.0f, ImVec2(start + pw + gap + nw + gap, cy - 5.0f), PAL.faint, unit);
-        fpsRight = start - 6.0f;
-    }
-    // Reserve the fps column before drawing the name; long names ("原子操作（GPU Atomics）")
-    // otherwise run under "参考 ... fps".
     char nbuf[96];
     float nsz;
-    const char *nm = ellip_to(g_ui, 13.0f, 11.5f, t->name, fpsRight - np.x - 8.0f, nbuf, sizeof(nbuf), &nsz);
+    const char *nm = ellip_to(g_ui, 13.0f, 11.5f, t->name, w - 39.0f, nbuf, sizeof(nbuf), &nsz);
     if (sel) bold_at(dl, g_ui, nsz, np, PAL.text, nm);
     else text_at(dl, g_ui, nsz, np, PAL.text, nm);
     if (clicked) { g_sel = t; g_sel_group = group; }
@@ -3519,22 +3592,10 @@ static void menu_tile(const Test *t, const char *group, float x, float y, float 
     else text_at(dl, g_ui, nsz, ImVec2(p.x + 12.0f, p.y + 10.0f), PAL.text, nm);
     char sub[24];
     float sy = p.y + CARDH - 18.0f;
-    if (t->fps) {
-        char nb[16];
-        snprintf(nb, sizeof(nb), "%d", t->fps);
-        const char *pre = "参考", *unit = "fps";
-        float pw = text_w(g_mono, 9.5f, pre), nw = text_w(g_mono, 10.5f, nb),
-              uw = text_w(g_mono, 9.5f, unit), gap = 3.0f;
-        float start = p.x + w - 12.0f - (pw + gap + nw + gap + uw);
-        text_at(dl, g_mono, 9.5f, ImVec2(start, sy + 1.0f), PAL.muted, pre);
-        text_at(dl, g_mono, 10.5f, ImVec2(start + pw + gap, sy), PAL.scrText, nb);
-        text_at(dl, g_mono, 9.5f, ImVec2(start + pw + gap + nw + gap, sy + 1.0f), PAL.faint, unit);
-    } else {
-        if (strcmp(group, "工具") == 0) snprintf(sub, sizeof(sub), "独立页面");
-        else if (t->api && strcmp(t->api, "Cursor Test") == 0) snprintf(sub, sizeof(sub), "独立窗口");
-        else snprintf(sub, sizeof(sub), "%s", t->api ? t->api : "");
-        text_at(dl, g_mono, 10.0f, ImVec2(p.x + 12.0f, sy), PAL.muted, sub);
-    }
+    if (strcmp(group, "工具") == 0) snprintf(sub, sizeof(sub), "独立页面");
+    else if (t->api && strcmp(t->api, "Cursor Test") == 0) snprintf(sub, sizeof(sub), "独立窗口");
+    else snprintf(sub, sizeof(sub), "%s", t->api ? t->api : "");
+    text_at(dl, g_mono, 10.0f, ImVec2(p.x + 12.0f, sy), PAL.muted, sub);
     if (clicked) { g_sel = t; g_sel_group = group; }
 }
 
@@ -3640,8 +3701,17 @@ static void draw_footer(ImDrawList *dl, ImVec2 o, float w, float h) {
     heart(dl, ImVec2(x + 5.0f, cy), 4.5f, PAL.bad);
     x += 14.0f;
     text_at(dl, g_ui, 11.5f, ImVec2(x, cy - 6.5f), PAL.muted, "献给模拟器社区");
-    char rbuf[48];
-    snprintf(rbuf, sizeof(rbuf), "AIO Graphics Test  %s", AIO_VERSION);
+#if defined(__arm64ec__) || defined(_M_ARM64EC)
+    constexpr char rbuf[] = AIO_VERSION "  ARM64EC";
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    constexpr char rbuf[] = AIO_VERSION "  ARM64";
+#elif defined(__x86_64__) || defined(_M_X64)
+    constexpr char rbuf[] = AIO_VERSION "  x64";
+#elif defined(__i386__) || defined(_M_IX86)
+    constexpr char rbuf[] = AIO_VERSION "  x86";
+#else
+    constexpr char rbuf[] = AIO_VERSION;
+#endif
     float rw = text_w(g_mono, 11.0f, rbuf);
     text_at(dl, g_mono, 11.0f, ImVec2(o.x + w - rw - 14.0f, cy - 6.0f), PAL.muted, rbuf);
 }
@@ -3724,12 +3794,7 @@ static uint64_t aio_wallclock_ms(void) {
     return (t - 116444736000000000ULL) / 10000ULL;
 }
 
-// Compact "<API> · <wrapper>" HUD label derived from AIO's OWN active-test source
-// of truth (the same Test the HUD chip + telemetry strip draw). API short-name
-// collapses "Direct3D N" -> "D3DN"; the wrapper is lifted from the translation
-// path (DXVK / VKD3D / Zink / Turnip, matched in that priority so DX* -> DXVK and
-// D3D12 -> VKD3D win over the trailing "-> Turnip"). Middle dot is the emulator's
-// separator (U+00B7, UTF-8 C2 B7).
+// The HUD uses a short API name and appends the identified wrapper, if any.
 static void aio_hud_build_label(const Test *t, char *out, size_t cap) {
     // Short API name.
     char api[32];
@@ -3737,20 +3802,16 @@ static void aio_hud_build_label(const Test *t, char *out, size_t cap) {
         snprintf(api, sizeof(api), "D3D%s", t->api + 9);   // "Direct3D 11" -> "D3D11"
     else
         snprintf(api, sizeof(api), "%s", t->api ? t->api : "?");
-    // Wrapper from the translation path (priority order matters).
-    const char *wrap = "DXVK";
-    const char *p = t->path ? t->path : "";
-    if      (strstr(p, "DXVK"))   wrap = "DXVK";
-    else if (strstr(p, "VKD3D"))  wrap = "VKD3D";
-    else if (strstr(p, "Zink"))   wrap = "Zink";
-    else if (strstr(p, "Turnip")) wrap = "Turnip";
-    snprintf(out, cap, "%s \xC2\xB7 %s", api, wrap);        // "<API> \u00B7 <wrapper>"
+    const char *wrap = active_renderer(t).wrapper;
+    if (wrap) snprintf(out, cap, "%s \xC2\xB7 %s", api, wrap);
+    else snprintf(out, cap, "%s", api);
 }
 
 // Copy the translation path into a JSON-friendly buffer, rewriting the ASCII
 // "->" arrows into the U+2192 arrow the emulator contract shows.
 static void aio_hud_build_path(const Test *t, char *out, size_t cap) {
-    const char *s = t->path ? t->path : "-";
+    char s[96];
+    renderer_path(active_renderer(t), s, sizeof(s));
     size_t o = 0;
     for (size_t i = 0; s[i] && o + 4 < cap;) {
         if (s[i] == '-' && s[i + 1] == '>') {           // "->" -> "→" (E2 86 92)
@@ -4181,7 +4242,12 @@ extern "C" int aio_run_imgui_shell(HINSTANCE hInstance) {
         {
             static LONG s_disk_prev = TQ_IDLE;
             LONG cur = g_disk_state;
-            if (s_disk_prev == TQ_RUNNING && cur == TQ_DONE) disk_hist_record();
+            if (s_disk_prev == TQ_RUNNING && cur == TQ_DONE) {
+                disk_hist_record();
+                if (!g_diskres.ok)
+                    snprintf(g_disk_cleanup_msg, sizeof(g_disk_cleanup_msg), "%s",
+                             g_disk_prog.cancel ? "已取消，临时文件已清理。" : g_diskres.err);
+            }
             s_disk_prev = cur;
         }
 
