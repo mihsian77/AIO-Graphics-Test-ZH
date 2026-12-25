@@ -92,8 +92,8 @@ Esc 关闭。计时运行会写入 `AIO Results\Benchmark\AIO-Graphics-Test_npu_
 参数与上游一致，例如：
 
 ```bash
-AIO-Graphics-Test-CN-64bit.exe --cube d3d11
-AIO-Graphics-Test-CN-64bit.exe --cube d3d11 --scene dolphin
+AIO-Graphics-Test-CN-64bit.exe --cube dx11
+AIO-Graphics-Test-CN-64bit.exe --cube dx11 --scene dolphin
 AIO-Graphics-Test-CN-64bit.exe --sweep
 AIO-Graphics-Test-CN-64bit.exe --classic
 AIO-Graphics-Test-CN-64bit.exe --cursortest

@@ -16,8 +16,8 @@ AIO 图形测试中文版
      StretchBlt 绘制，可单独运行，也可在主界面里打开“光标测试”。
 
 常用入口
-  AIO-Graphics-Test-CN-64bit.exe --cube d3d11
-  AIO-Graphics-Test-CN-64bit.exe --cube d3d11 --scene dolphin
+  AIO-Graphics-Test-CN-64bit.exe --cube dx11
+  AIO-Graphics-Test-CN-64bit.exe --cube dx11 --scene dolphin
   AIO-Graphics-Test-CN-64bit.exe --sweep
   AIO-Graphics-Test-CN-64bit.exe --classic
   AIO-Graphics-Test-CN-64bit.exe --cursortest
