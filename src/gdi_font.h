@@ -60,6 +60,30 @@ static inline BOOL aio_gdi_SetWindowText(HWND hwnd, LPCSTR text) {
     return SetWindowTextW(hwnd, aio_gdi_wide(text));
 }
 
+// Register a window class for Unicode windows. Backends keep their WNDCLASSEXA
+// tables; only the class name is widened (via the ring above), so window titles
+// and DefWindowProc handle UTF-8 text without going through the ANSI code page.
+static inline ATOM aio_gdi_RegisterClassA(const WNDCLASSA *src) {
+    WNDCLASSW wc;
+    memset(&wc, 0, sizeof(wc));
+    wc.style = src->style;
+    wc.lpfnWndProc = src->lpfnWndProc;
+    wc.cbClsExtra = src->cbClsExtra;
+    wc.cbWndExtra = src->cbWndExtra;
+    wc.hInstance = src->hInstance;
+    wc.hIcon = src->hIcon;
+    wc.hCursor = src->hCursor;
+    wc.hbrBackground = src->hbrBackground;
+    wc.lpszMenuName = src->lpszMenuName ? aio_gdi_wide(src->lpszMenuName) : NULL;
+    wc.lpszClassName = aio_gdi_wide(src->lpszClassName);
+    return RegisterClassW(&wc);
+}
+
+static inline LRESULT aio_gdi_DefWindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    return IsWindowUnicode(hwnd) ? DefWindowProcW(hwnd, msg, wp, lp)
+                                 : DefWindowProcA(hwnd, msg, wp, lp);
+}
+
 static inline int aio_gdi_DrawText(HDC dc, LPCSTR text, int cch, LPRECT rc, UINT flags) {
     if (cch < 0) return DrawTextW(dc, aio_gdi_wide(text), -1, rc, flags);
     wchar_t buf[2048];

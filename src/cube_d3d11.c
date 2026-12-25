@@ -32,6 +32,7 @@
 #include <string.h>
 
 #include "cube_d3d11.h"
+#include "gdi_font.h"
 #include "dolphin_assets.h"  // embedded DolphinVS mesh/texture/caustic data
 #include "hr_text.h"
 #include "hud.h"
@@ -77,7 +78,7 @@ static float g_cam_rgt[3] = {0.0f, 0.0f, 1.0f};   // derived screen-right (world
 static float g_cam_upv[3] = {0.0f, 1.0f, 0.0f};   // derived screen-up (world)
 static float g_cam_speed  = 22.0f;       // world units / second
 static unsigned char g_keys[256];        // WM_KEYDOWN/UP state, indexed by VK code
-static char  g_scene_hud[64] = "";       // optional per-scene status appended to the HUD (set by interactive scenes)
+static char  g_scene_hud[160] = "";       // optional per-scene status appended to the HUD (set by interactive scenes)
 static int   g_autofwd = 1;              // SkyFly cruise: auto-fly forward (F toggles)
 static int   g_mousesteer = 1;           // cursor-position steering on (M toggles)
 // Injected steering from the ImGui shell (no wndproc/window of our own there). When
@@ -143,7 +144,7 @@ static LRESULT CALLBACK d3d11_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         default:
             break;
     }
-    return DefWindowProcA(h, m, w, l);
+    return aio_gdi_DefWindowProc(h, m, w, l);
 }
 
 // --- Minimal row-major / row-vector matrix math (v' = v * M), matching the D3D
@@ -287,6 +288,7 @@ typedef struct {
     int (*init)(ID3D11Device *dev, ID3D11DeviceContext *ctx, int w, int h);
     void (*frame)(ID3D11DeviceContext *ctx, double t, float aspect);
     void (*cleanup)(void);
+    const char *title_zh;  // localized title/HUD label; label stays the benchmark key
 } D3D11Scene;
 
 // ============================ shared cube geometry ============================
@@ -3836,9 +3838,9 @@ static void band_frame(ID3D11DeviceContext *ctx, double t, float aspect) {
     prev_d = d_now;
     prev_m = m_now;
 
-    const char *mn = (method == 0) ? "IGN" : (method == 1) ? "Noise" : "Bayer8";
-    snprintf(g_scene_hud, sizeof(g_scene_hud), "Dither %s (%s)  [D/M]",
-             dither ? "ON" : "OFF", mn);
+    const char *mn = (method == 0) ? "IGN" : (method == 1) ? "白噪声" : "Bayer8";
+    snprintf(g_scene_hud, sizeof(g_scene_hud), "抖动：%s（%s）  [D/M]",
+             dither ? "开" : "关", mn);
 
     D3D11_MAPPED_SUBRESOURCE m;
     if (SUCCEEDED(ID3D11DeviceContext_Map(ctx, (ID3D11Resource *)g_band.cbo, 0,
@@ -4054,9 +4056,9 @@ static void scale_frame(ID3D11DeviceContext *ctx, double t, float aspect) {
     g_scale.prevK = k_now;
     g_scale.prevA = a_now;
 
-    snprintf(g_scene_hud, sizeof(g_scene_hud), "Card %d  color:%s  aspect:%s  [C/K/A]",
-             g_scale.card, g_scale.color ? "on" : "off",
-             g_scale.aspectMode ? "4:3" : "fill");
+    snprintf(g_scene_hud, sizeof(g_scene_hud), "卡片 %d  色彩：%s  比例：%s  [C/K/A]",
+             g_scale.card, g_scale.color ? "开" : "关",
+             g_scale.aspectMode ? "4:3" : "填充");
 
     D3D11_MAPPED_SUBRESOURCE m;
     if (SUCCEEDED(ID3D11DeviceContext_Map(ctx, (ID3D11Resource *)g_scale.cbo, 0,
@@ -4602,38 +4604,38 @@ static void up_cleanup(void) {
 
 // ============================== scene registry ==============================
 static const D3D11Scene kScenes[] = {
-    {"spin", "D3D11 Cube", spin_init, spin_frame, spin_cleanup},
-    {"textured", "D3D11 Textured", tex_init, tex_frame, tex_cleanup},
-    {"instanced", "D3D11 Instanced", inst_init, inst_frame, inst_cleanup},
-    {"tess", "D3D11 Tessellation", tess_init, tess_frame, tess_cleanup},
-    {"compute", "D3D11 Compute Particles", comp_init, comp_frame, comp_cleanup},
-    {"dolphin", "D3D11 Dolphin", dol_init, dol_frame, dol_cleanup},
-    {"raymarch", "D3D11 Raymarch SDF", ray_init, ray_frame, ray_cleanup},
-    {"ocean", "D3D11 Ocean", ocean_init, ocean_frame, ocean_cleanup},
-    {"ocean2", "D3D11 Ocean v2", ocean2_init, ocean2_frame, ocean2_cleanup},
-    {"mandelbulb", "D3D11 Mandelbulb", bulb_init, bulb_frame, bulb_cleanup},
-    {"nebula", "D3D11 Nebula", nebula_init, nebula_frame, nebula_cleanup},
-    {"nebula2", "D3D11 Nebula (detailed)", nebula2_init, nebula2_frame, nebula2_cleanup},
-    {"showcase", "D3D11 Showcase", show_init, show_frame, show_cleanup},
-    {"space", "D3D11 Space", space_init, space_frame, space_cleanup},
-    {"desert", "D3D11 Desert", desert_init, desert_frame, desert_cleanup},
-    {"city", "D3D11 Cityscape", city_init, city_frame, city_cleanup},
-    {"gsexplode", "D3D11 GS Exploder", gs_init, gs_frame, gs_cleanup},
-    {"cel", "D3D11 Cel Shading", cel_init, cel_frame, cel_cleanup},
-    {"matcap", "D3D11 Matcap", mat_init, mat_frame, mat_cleanup},
-    {"atomics", "D3D11 Atomics", atom_init, atom_frame, atom_cleanup},
-    {"drawstress", "D3D11 Draw Stress", ds_init, ds_frame, ds_cleanup},
-    {"banding", "D3D11 Banding Test", band_init, band_frame, band_cleanup},
-    {"scaletest_combo", "D3D11 Scaling: Combo Card", scz_combo_init, scale_frame, scale_cleanup},
-    {"scaletest_zoneplate", "D3D11 Scaling: Zone Plate", scz_zone_init, scale_frame, scale_cleanup},
-    {"scaletest_wedge", "D3D11 Scaling: Resolution Wedge", scz_wedge_init, scale_frame, scale_cleanup},
-    {"scaletest_grid", "D3D11 Scaling: Lines & Diagonals", scz_grid_init, scale_frame, scale_cleanup},
-    {"scaletest_checker", "D3D11 Scaling: Checkerboard", scz_checker_init, scale_frame, scale_cleanup},
-    {"scaletest_edges", "D3D11 Scaling: Hard Edges", scz_edges_init, scale_frame, scale_cleanup},
-    {"freelook", "D3D11 Free Look", freelook_init, freelook_frame, freelook_cleanup},
-    {"planet", "D3D11 Planet Fly", planet_init, planet_frame, planet_cleanup},
+    {"spin", "D3D11 Cube", spin_init, spin_frame, spin_cleanup, "D3D11 旋转立方体"},
+    {"textured", "D3D11 Textured", tex_init, tex_frame, tex_cleanup, "D3D11 纹理贴图"},
+    {"instanced", "D3D11 Instanced", inst_init, inst_frame, inst_cleanup, "D3D11 实例化绘制"},
+    {"tess", "D3D11 Tessellation", tess_init, tess_frame, tess_cleanup, "D3D11 曲面细分"},
+    {"compute", "D3D11 Compute Particles", comp_init, comp_frame, comp_cleanup, "D3D11 计算着色器粒子"},
+    {"dolphin", "D3D11 Dolphin", dol_init, dol_frame, dol_cleanup, "D3D11 海豚"},
+    {"raymarch", "D3D11 Raymarch SDF", ray_init, ray_frame, ray_cleanup, "D3D11 光线步进 SDF"},
+    {"ocean", "D3D11 Ocean", ocean_init, ocean_frame, ocean_cleanup, "D3D11 海洋"},
+    {"ocean2", "D3D11 Ocean v2", ocean2_init, ocean2_frame, ocean2_cleanup, "D3D11 海洋 v2"},
+    {"mandelbulb", "D3D11 Mandelbulb", bulb_init, bulb_frame, bulb_cleanup, "D3D11 曼德布洛特集"},
+    {"nebula", "D3D11 Nebula", nebula_init, nebula_frame, nebula_cleanup, "D3D11 星云"},
+    {"nebula2", "D3D11 Nebula (detailed)", nebula2_init, nebula2_frame, nebula2_cleanup, "D3D11 星云高清"},
+    {"showcase", "D3D11 Showcase", show_init, show_frame, show_cleanup, "D3D11 综合展示"},
+    {"space", "D3D11 Space", space_init, space_frame, space_cleanup, "D3D11 太空"},
+    {"desert", "D3D11 Desert", desert_init, desert_frame, desert_cleanup, "D3D11 沙漠"},
+    {"city", "D3D11 Cityscape", city_init, city_frame, city_cleanup, "D3D11 城市景观"},
+    {"gsexplode", "D3D11 GS Exploder", gs_init, gs_frame, gs_cleanup, "D3D11 几何着色器爆炸"},
+    {"cel", "D3D11 Cel Shading", cel_init, cel_frame, cel_cleanup, "D3D11 卡通着色"},
+    {"matcap", "D3D11 Matcap", mat_init, mat_frame, mat_cleanup, "D3D11 材质捕获"},
+    {"atomics", "D3D11 Atomics", atom_init, atom_frame, atom_cleanup, "D3D11 原子操作"},
+    {"drawstress", "D3D11 Draw Stress", ds_init, ds_frame, ds_cleanup, "D3D11 绘制压力"},
+    {"banding", "D3D11 Banding Test", band_init, band_frame, band_cleanup, "D3D11 色带测试"},
+    {"scaletest_combo", "D3D11 Scaling: Combo Card", scz_combo_init, scale_frame, scale_cleanup, "D3D11 缩放测试：综合卡"},
+    {"scaletest_zoneplate", "D3D11 Scaling: Zone Plate", scz_zone_init, scale_frame, scale_cleanup, "D3D11 缩放测试：区域板"},
+    {"scaletest_wedge", "D3D11 Scaling: Resolution Wedge", scz_wedge_init, scale_frame, scale_cleanup, "D3D11 缩放测试：分辨率楔形"},
+    {"scaletest_grid", "D3D11 Scaling: Lines & Diagonals", scz_grid_init, scale_frame, scale_cleanup, "D3D11 缩放测试：线条与对角线"},
+    {"scaletest_checker", "D3D11 Scaling: Checkerboard", scz_checker_init, scale_frame, scale_cleanup, "D3D11 缩放测试：棋盘格"},
+    {"scaletest_edges", "D3D11 Scaling: Hard Edges", scz_edges_init, scale_frame, scale_cleanup, "D3D11 缩放测试：硬边"},
+    {"freelook", "D3D11 Free Look", freelook_init, freelook_frame, freelook_cleanup, "D3D11 自由视角"},
+    {"planet", "D3D11 Planet Fly", planet_init, planet_frame, planet_cleanup, "D3D11 行星飞行"},
     // Keep new scenes at the end: shell_imgui.cpp maps its list rows to these indices.
-    {"upscale", "D3D11 Upscaler Test", up_init, up_frame, up_cleanup},
+    {"upscale", "D3D11 Upscaler Test", up_init, up_frame, up_cleanup, "D3D11 缩放器测试"},
 };
 
 static const D3D11Scene *pick_scene(const char *name) {
@@ -4816,6 +4818,7 @@ static void d3d11_live_frame(void) {
 int aio_run_d3d11_cube(HINSTANCE hinst, const char *scene_name) {
     const D3D11Scene *scene = pick_scene(scene_name);
     const char *api = scene->label;
+    const char *api_zh = scene->title_zh ? scene->title_zh : scene->label;
     const char *cls = "AIOD3D11Cube";
 
     WNDCLASSA wc;
@@ -4828,16 +4831,16 @@ int aio_run_d3d11_cube(HINSTANCE hinst, const char *scene_name) {
     wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
     wc.hIcon = LoadIconA(hinst, MAKEINTRESOURCEA(1));
     wc.lpszClassName = cls;
-    RegisterClassA(&wc);
+    aio_gdi_RegisterClassA(&wc);
 
-    char wtitle[160];
+    char wtitle[320];
     if (strcmp(scene->name, "freelook") == 0 || strcmp(scene->name, "planet") == 0)
         snprintf(wtitle, sizeof(wtitle),
-                 "AIO Graphics Test  -  %s   [move mouse to steer - WASD - F=stop/go - "
-                 "M=mouse off - wheel=speed - ESC]",
-                 api);
+                 "AIO 图形测试  -  %s   [移动鼠标转向 - WASD 移动 - F 暂停/继续 - "
+                 "M 释放鼠标 - 滚轮调速 - ESC 退出]",
+                 api_zh);
     else
-        snprintf(wtitle, sizeof(wtitle), "AIO Graphics Test  -  %s", api);
+        snprintf(wtitle, sizeof(wtitle), "AIO 图形测试  -  %s", api_zh);
     DWORD style = WS_OVERLAPPEDWINDOW | WS_VISIBLE, exstyle = 0;
     int wx = CW_USEDEFAULT, wy = CW_USEDEFAULT, ww = 640, wh = 480;
     if (g_win_fullscreen) {
@@ -4861,7 +4864,7 @@ int aio_run_d3d11_cube(HINSTANCE hinst, const char *scene_name) {
         ww = wr.right - wr.left;
         wh = wr.bottom - wr.top;
     }
-    HWND hwnd = CreateWindowExA(exstyle, cls, wtitle, style, wx, wy, ww, wh, NULL, NULL, hinst, NULL);
+    HWND hwnd = aio_gdi_CreateWindowEx(exstyle, cls, wtitle, style, wx, wy, ww, wh, NULL, NULL, hinst, NULL);
     if (!hwnd) return 1;
     g_free_hwnd = hwnd;  // for the Free Look scene's cursor-position steering
 
@@ -5030,17 +5033,18 @@ int aio_run_d3d11_cube(HINSTANCE hinst, const char *scene_name) {
         if (now_ms - last_ms >= 500) {
             double secs = (double)(now_ms - last_ms) / 1000.0;
             double fps = (secs > 0.0) ? (double)(frames - last_frame) / secs : 0.0;
-            char hud[96], title[160];
-            snprintf(hud, sizeof(hud), "%s   %.0f FPS%s%s", api, fps,
+            char hud[320], title[320];
+            snprintf(hud, sizeof(hud), "%s   %.0f FPS%s%s", api_zh, fps,
                      g_scene_hud[0] ? "    " : "", g_scene_hud);
             aio_hud_update(hwnd, hud);
             if (strcmp(scene->name, "freelook") == 0 || strcmp(scene->name, "planet") == 0)
                 snprintf(title, sizeof(title),
-                         "AIO  -  %s  -  %.0f FPS   [mouse=steer - WASD - F=stop/go - ESC]",
-                         api, fps);
+                         "AIO 图形测试  -  %s  -  %.0f FPS   [移动鼠标转向 - WASD 移动 - "
+                         "F 暂停/继续 - M 释放鼠标 - 滚轮调速 - ESC 退出]",
+                         api_zh, fps);
             else
-                snprintf(title, sizeof(title), "AIO Graphics Test  -  %s  -  %.0f FPS", api, fps);
-            SetWindowTextA(hwnd, title);
+                snprintf(title, sizeof(title), "AIO 图形测试  -  %s  -  %.0f FPS", api_zh, fps);
+            aio_gdi_SetWindowText(hwnd, title);
             last_ms = now_ms;
             last_frame = frames;
         }

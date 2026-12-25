@@ -30,6 +30,7 @@
 #include <string.h>
 
 #include "cube_d3d10.h"
+#include "gdi_font.h"
 #include "cube_embed.h"
 #include "hr_text.h"
 #include "hud.h"
@@ -67,7 +68,7 @@ static LRESULT CALLBACK d3d10_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         default:
             break;
     }
-    return DefWindowProcA(h, m, w, l);
+    return aio_gdi_DefWindowProc(h, m, w, l);
 }
 
 // --- row-major / row-vector matrix math (v' = v * M), matching the row_major
@@ -207,8 +208,8 @@ int aio_run_d3d10_cube(HINSTANCE hinst) {
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     wc.hIcon = LoadIconA(hinst, MAKEINTRESOURCEA(1));
     wc.lpszClassName = cls;
-    RegisterClassA(&wc);
-    HWND hwnd = CreateWindowA(cls, "AIO Graphics Test  -  Direct3D 10",
+    aio_gdi_RegisterClassA(&wc);
+    HWND hwnd = aio_gdi_CreateWindowA(cls, "AIO 图形测试  -  Direct3D 10",
                               WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 640,
                               480, NULL, NULL, hinst, NULL);
     if (!hwnd) return 1;
@@ -432,8 +433,8 @@ int aio_run_d3d10_cube(HINSTANCE hinst) {
             char hud[64], title[128];
             snprintf(hud, sizeof(hud), "%s   %.0f FPS", api, fps);
             aio_hud_update(hwnd, hud);
-            snprintf(title, sizeof(title), "AIO Graphics Test  -  %s  -  %.0f FPS", api, fps);
-            SetWindowTextA(hwnd, title);
+            snprintf(title, sizeof(title), "AIO 图形测试  -  %s  -  %.0f FPS", api, fps);
+            aio_gdi_SetWindowText(hwnd, title);
             last_ms = now_ms;
             last_frame = frames;
         }

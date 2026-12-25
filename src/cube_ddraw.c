@@ -37,6 +37,7 @@
 #include <string.h>
 
 #include "cube_ddraw.h"
+#include "gdi_font.h"
 #include "cube_embed.h"
 #include "hr_text.h"
 #include "hud.h"
@@ -64,7 +65,7 @@ static LRESULT CALLBACK ddraw_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         default:
             break;
     }
-    return DefWindowProcA(h, m, w, l);
+    return aio_gdi_DefWindowProc(h, m, w, l);
 }
 
 // --- row-major / row-vector matrix math (v' = v * M), the D3D fixed-function
@@ -272,8 +273,9 @@ static int run_dd7(HINSTANCE hinst, HWND hwnd, IDirectDraw7 *dd, IDirectDrawSurf
     D3DLVERTEX verts[36];
     build_lvert_cube(verts);
 
+    const char *api_zh = "Direct3D 7（DirectDraw）";
     aio_hud_create(hinst);
-    aio_hud_update(hwnd, "Direct3D 7 (DirectDraw)  -  测量中...");
+    aio_hud_update(hwnd, "Direct3D 7（DirectDraw）  -  测量中...");
 
     int bench_on = aio_bench_active();
     LARGE_INTEGER qpf, start, prev;
@@ -328,10 +330,10 @@ static int run_dd7(HINSTANCE hinst, HWND hwnd, IDirectDraw7 *dd, IDirectDrawSurf
             double secs = (double)(now_ms - last_ms) / 1000.0;
             double fps = (secs > 0.0) ? (double)(frames - last_frame) / secs : 0.0;
             char hud[80], title[160];
-            snprintf(hud, sizeof(hud), "%s   %.0f FPS", api, fps);
+            snprintf(hud, sizeof(hud), "%s   %.0f FPS", api_zh, fps);
             aio_hud_update(hwnd, hud);
-            snprintf(title, sizeof(title), "AIO Graphics Test  -  %s  -  %.0f FPS", api, fps);
-            SetWindowTextA(hwnd, title);
+            snprintf(title, sizeof(title), "AIO 图形测试  -  %s  -  %.0f FPS", api_zh, fps);
+            aio_gdi_SetWindowText(hwnd, title);
             last_ms = now_ms;
             last_frame = frames;
         }
@@ -362,6 +364,7 @@ static int run_dd7(HINSTANCE hinst, HWND hwnd, IDirectDraw7 *dd, IDirectDrawSurf
 // 2D blit path (the most legacy path of all).
 static int run_dd2d(HINSTANCE hinst, HWND hwnd, IDirectDraw7 *dd, IDirectDrawSurface7 *primary,
                     IDirectDrawSurface7 *backbuf, const char *api) {
+    const char *api_zh = "DirectDraw 2D";
     aio_hud_create(hinst);
     aio_hud_update(hwnd, "DirectDraw 2D  -  测量中...");
 
@@ -434,10 +437,10 @@ static int run_dd2d(HINSTANCE hinst, HWND hwnd, IDirectDraw7 *dd, IDirectDrawSur
             double secs = (double)(now_ms - last_ms) / 1000.0;
             double fps = (secs > 0.0) ? (double)(frames - last_frame) / secs : 0.0;
             char hud[80], title[160];
-            snprintf(hud, sizeof(hud), "%s   %.0f FPS", api, fps);
+            snprintf(hud, sizeof(hud), "%s   %.0f FPS", api_zh, fps);
             aio_hud_update(hwnd, hud);
-            snprintf(title, sizeof(title), "AIO Graphics Test  -  %s  -  %.0f FPS", api, fps);
-            SetWindowTextA(hwnd, title);
+            snprintf(title, sizeof(title), "AIO 图形测试  -  %s  -  %.0f FPS", api_zh, fps);
+            aio_gdi_SetWindowText(hwnd, title);
             last_ms = now_ms;
             last_frame = frames;
         }
@@ -471,12 +474,13 @@ int aio_run_ddraw_cube(HINSTANCE hinst, const char *variant) {
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     wc.hIcon = LoadIconA(hinst, MAKEINTRESOURCEA(1));
     wc.lpszClassName = cls;
-    RegisterClassA(&wc);
+    aio_gdi_RegisterClassA(&wc);
 
+    const char *api_zh = is_2d ? "DirectDraw 2D" : "Direct3D 7（DirectDraw）";
     char wtitle[96];
-    snprintf(wtitle, sizeof(wtitle), "AIO Graphics Test  -  %s", api);
-    HWND hwnd = CreateWindowA(cls, wtitle, WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT,
-                              CW_USEDEFAULT, 640, 480, NULL, NULL, hinst, NULL);
+    snprintf(wtitle, sizeof(wtitle), "AIO 图形测试  -  %s", api_zh);
+    HWND hwnd = aio_gdi_CreateWindowA(cls, wtitle, WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT,
+                                       CW_USEDEFAULT, 640, 480, NULL, NULL, hinst, NULL);
     if (!hwnd) return 1;
     RECT rc;
     GetClientRect(hwnd, &rc);

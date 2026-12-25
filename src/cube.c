@@ -65,6 +65,7 @@
 #include "bench.h"    // AIO Graphics Test: --bench mode
 #include "disk.h"     // AIO Graphics Test: disk speed test + startup temp cleanup
 #include "hud.h"      // AIO Graphics Test: in-window FPS/API overlay
+#include "gdi_font.h" // Unicode helpers for localized window titles
 #include "watchdog.h" // AIO Graphics Test: hang watchdog (frees a wedged container)
 #include "cube_gl.h"     // AIO Graphics Test: OpenGL cube backend
 #include "cube_d3d11.h"  // AIO Graphics Test: Direct3D 11 (DXVK) cube backend
@@ -2655,14 +2656,15 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
         default:
             break;
     }
-    return (DefWindowProc(hWnd, uMsg, wParam, lParam));
+    return aio_gdi_DefWindowProc(hWnd, uMsg, wParam, lParam);
 }
 
 static void demo_create_window(struct demo *demo) {
-    WNDCLASSEX win_class;
+    WNDCLASSEXW win_class;
 
-    // Initialize the window class structure:
-    win_class.cbSize = sizeof(WNDCLASSEX);
+    // Initialize the window class structure. The class name stays ASCII so it
+    // cannot collide with the localized window title in demo->name.
+    win_class.cbSize = sizeof(WNDCLASSEXW);
     win_class.style = CS_HREDRAW | CS_VREDRAW;
     win_class.lpfnWndProc = WndProc;
     win_class.cbClsExtra = 0;
@@ -2672,10 +2674,10 @@ static void demo_create_window(struct demo *demo) {
     win_class.hCursor = LoadCursor(NULL, IDC_ARROW);
     win_class.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
     win_class.lpszMenuName = NULL;
-    win_class.lpszClassName = demo->name;
+    win_class.lpszClassName = L"AIOCubeVK";
     win_class.hIconSm = LoadIconA(demo->connection, MAKEINTRESOURCEA(1));
     // Register window class:
-    if (!RegisterClassEx(&win_class)) {
+    if (!RegisterClassExW(&win_class)) {
         // It didn't work, so try to give a useful error:
         printf("Unexpected error trying to start the application!\n");
         fflush(stdout);
@@ -2684,18 +2686,18 @@ static void demo_create_window(struct demo *demo) {
     // Create window with the registered class:
     RECT wr = {0, 0, demo->width, demo->height};
     AdjustWindowRect(&wr, WS_OVERLAPPEDWINDOW, FALSE);
-    demo->window = CreateWindowEx(0,
-                                  demo->name,            // class name
-                                  demo->name,            // app name
-                                  WS_OVERLAPPEDWINDOW |  // window style
-                                      WS_VISIBLE | WS_SYSMENU,
-                                  100, 100,            // x/y coords
-                                  wr.right - wr.left,  // width
-                                  wr.bottom - wr.top,  // height
-                                  NULL,                // handle to parent
-                                  NULL,                // handle to menu
-                                  demo->connection,    // hInstance
-                                  NULL);               // no extra parameters
+    demo->window = CreateWindowExW(0,
+                                   L"AIOCubeVK",              // class name
+                                   aio_gdi_wide(demo->name),  // localized app name
+                                   WS_OVERLAPPEDWINDOW |      // window style
+                                       WS_VISIBLE | WS_SYSMENU,
+                                   100, 100,            // x/y coords
+                                   wr.right - wr.left,  // width
+                                   wr.bottom - wr.top,  // height
+                                   NULL,                // handle to parent
+                                   NULL,                // handle to menu
+                                   demo->connection,    // hInstance
+                                   NULL);               // no extra parameters
     if (!demo->window) {
         // It didn't work, so try to give a useful error:
         printf("Cannot create a window in which to draw!\n");
@@ -5030,8 +5032,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR pCmdLine,
     const char *aio_vk_label = (strcmp(g_aio_vk_scene, "phong") == 0)        ? "Vulkan Phong"
                                : (strcmp(g_aio_vk_scene, "meshshader") == 0) ? "Vulkan Mesh Probe"
                                                                              : "Vulkan";
+    const char *aio_vk_zh = (strcmp(g_aio_vk_scene, "phong") == 0)           ? "Vulkan Phong 光照"
+                            : (strcmp(g_aio_vk_scene, "meshshader") == 0)    ? "Vulkan 网格探针"
+                                                                             : "Vulkan";
     // Title shows the active API layer; live FPS is appended each second in the run loop.
-    snprintf(demo.name, APP_NAME_STR_LEN, "AIO Graphics Test  -  %s", aio_vk_label);
+    snprintf(demo.name, APP_NAME_STR_LEN, "AIO 图形测试  -  %s", aio_vk_zh);
     demo_create_window(&demo);
     // Vsync = FIFO; uncapped = IMMEDIATE (swapchain falls back to FIFO if absent).
     demo.presentMode = aio_vsync ? VK_PRESENT_MODE_FIFO_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR;
@@ -5061,12 +5066,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR pCmdLine,
     done = false;  // initialize loop condition variable
 
     // AIO Graphics Test: live FPS HUD (title bar + in-window overlay).
-    const char *aio_api = aio_vk_label;  // active API label (per backend / scene)
-    char aio_hud_init[64];
+    const char *aio_api = aio_vk_label;  // active API label (benchmark result key)
+    const char *aio_api_zh = aio_vk_zh;  // localized title/HUD label
+    char aio_hud_init[128];
     ULONGLONG aio_last_ms = GetTickCount64();
     uint64_t aio_last_frame = 0;
     aio_hud_create(hInstance);
-    snprintf(aio_hud_init, sizeof(aio_hud_init), "%s  -  测量中...", aio_api);
+    snprintf(aio_hud_init, sizeof(aio_hud_init), "%s  -  测量中...", aio_api_zh);
     aio_hud_update(demo.window, aio_hud_init);
 
     // AIO Graphics Test: benchmark sampling (high-res per-frame timing).
@@ -5113,11 +5119,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR pCmdLine,
             double secs = (double)(aio_now - aio_last_ms) / 1000.0;
             uint64_t cur = (uint64_t)demo.curFrame;
             double fps = (secs > 0.0) ? (double)(cur - aio_last_frame) / secs : 0.0;
-            char aio_title[128];
-            snprintf(aio_title, sizeof(aio_title), "AIO Graphics Test  -  %s  -  %.0f FPS", aio_api, fps);
-            SetWindowTextA(demo.window, aio_title);
-            char aio_hud[64];
-            snprintf(aio_hud, sizeof(aio_hud), "%s   %.0f FPS", aio_api, fps);
+            char aio_title[160];
+            snprintf(aio_title, sizeof(aio_title), "AIO 图形测试  -  %s  -  %.0f FPS", aio_api_zh, fps);
+            aio_gdi_SetWindowText(demo.window, aio_title);
+            char aio_hud[128];
+            snprintf(aio_hud, sizeof(aio_hud), "%s   %.0f FPS", aio_api_zh, fps);
             aio_hud_update(demo.window, aio_hud);
             aio_last_ms = aio_now;
             aio_last_frame = cur;
