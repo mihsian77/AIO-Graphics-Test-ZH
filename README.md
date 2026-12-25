@@ -7,21 +7,35 @@ GPU 信息查看和基准测试，不需要额外安装运行库。
 这是 [The412Banner/AIO-Graphics-Test](https://github.com/The412Banner/AIO-Graphics-Test) 的中文分支，
 针对 Winlator 触屏环境做了界面汉化、字体和窗口适配。
 
+![AIO 图形测试中文版 v2.5.0 主界面](docs/images/main-ui.png)
+
+*v2.5.0 主界面：Direct3D 11 旋转立方体与右侧测试列表（Wine 11 验证环境）*
+
 ## 下载
 
 到 [Releases](https://github.com/mihsian77/AIO-Graphics-Test-ZH/releases) 页面下载最新的整合包
 `AIO-Graphics-Test-CN-v2.5.0.zip`，解压后把整个 `AIO图形测试中文版` 目录放进容器即可。
+Releases 页面只提供整合包这一个下载文件；旧版本 Release 仅作历史保留。
 
-整合包包含：
+## 快速开始
 
-- `AIO-Graphics-Test-CN-64bit.exe`
-- `AIO-Graphics-Test-CN-32bit.exe`
-- `amd_fidelityfx_dx12.dll`
-- `CursorTest.exe`
-- `使用说明.txt`
+1. 到 [Releases](https://github.com/mihsian77/AIO-Graphics-Test-ZH/releases) 下载最新整合包并解压。
+2. 把 `AIO图形测试中文版` 目录复制到 Winlator 或其他 Android Wine 容器。
+3. 64 位容器运行 `AIO-Graphics-Test-CN-64bit.exe`，32 位容器运行 `AIO-Graphics-Test-CN-32bit.exe`。
+4. NPU 缩放器测试需要 64 位主程序和同目录的 `amd_fidelityfx_dx12.dll`；没有缩放器时退回普通拉伸。
+5. `CursorTest.exe` 可单独运行，也可在主界面打开“光标测试”。
 
-Releases 页面只提供整合包这一个下载文件。容器自带的 `vulkan-1.dll` 就能用；NPU 缩放器测试需要
-64 位 exe 和同目录的 `amd_fidelityfx_dx12.dll`（自制占位 DLL，不是 AMD 文件）。
+容器自带的 `vulkan-1.dll` 即可运行，不需要额外安装运行库或中文字体。
+
+## 文件用途
+
+| 文件 | 用途 |
+| --- | --- |
+| `AIO-Graphics-Test-CN-64bit.exe` | 64 位主程序，64 位 Wine 容器使用；支持全部测试和 NPU 缩放器测试 |
+| `AIO-Graphics-Test-CN-32bit.exe` | 32 位主程序，32 位 Wine 容器使用；界面和测试项与 64 位版相同，不支持 NPU 缩放器测试 |
+| `amd_fidelityfx_dx12.dll` | NPU 缩放器测试用的占位文件，需与 64 位 exe 同目录；缩放器本体由容器侧的 Bannerlator / DroidDeck 提供，不是 AMD 官方文件 |
+| `CursorTest.exe` | 鼠标光标、GDI 文字、渐变、AlphaBlend 和 StretchBlt 绘制测试工具 |
+| `使用说明.txt` | 包内简明使用说明 |
 
 ## 和原版区别
 
@@ -51,6 +65,18 @@ Releases 页面只提供整合包这一个下载文件。容器自带的 `vulkan
 - 拖动窗口边缘时按比例重新适配画面，不拉伸
 - 每个测试项都能用对应的命令行参数直接启动
 
+`--classic` 保留经典 GDI 菜单，测试项与主界面一致：
+
+![经典 GDI 菜单](docs/images/classic-menu.png)
+
+*`--classic` 经典 GDI 性能测试页（v2.5.0 / Wine 11 验证环境）*
+
+经典图形测试后端使用独立窗口与中文 HUD：
+
+![Vulkan Phong 光照](docs/images/vulkan-phong.png)
+
+*Vulkan Phong 光照经典后端与中文 HUD（v2.5.0 / Wine 11 验证环境）*
+
 ## 测试内容
 
 **图形后端**：Vulkan、OpenGL、Direct3D 12/11/10/9/8、DirectDraw (DX7)。同一个立方体走
@@ -70,6 +96,10 @@ Bannerlator / DroidDeck 的内置缩放器放大。未开启或没有缩放器�
 `--quality quality|balanced|performance|ultra`（默认 performance）、`--window`（1280x720 窗口）、
 `--bench <秒>`；顶部状态行显示缩放器名称、渲染与输出分辨率、FPS 和放大耗时，空格暂停、
 Esc 关闭。计时运行会写入 `AIO Results\Benchmark\AIO-Graphics-Test_npu_upscaler.txt`。
+
+![D3D12 NPU 缩放器测试回退普通拉伸](docs/images/d3d12-npu.png)
+
+*D3D12 场景在无缩放器响应时回退普通拉伸的实测画面（640x400 -> 1280x800，v2.5.0 / Wine 11 验证环境；不是 NPU 硬件缩放成功路径）*
 
 **HDR 测试**：HDR10/scRGB/SDR 三种模式切换，亮度色块、PQ 渐变、色带对比、色域对比，
 数值面板里有完整的 DXGI 交换链和 Vulkan 表面诊断信息。
