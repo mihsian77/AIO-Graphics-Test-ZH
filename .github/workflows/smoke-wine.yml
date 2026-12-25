@@ -1,0 +1,121 @@
+name: Wine smoke (reusable)
+
+# Shared Wine + Xvfb smoke used by ui-smoke.yml and release.yml. Downloads the
+# 64-bit and 32-bit exes from a build-windows.yml run and checks that both reach
+# their own "first frame: presented OK" diagnostic.
+on:
+  workflow_call:
+    inputs:
+      run_id:
+        description: 'build-windows.yml run id to smoke (empty = latest successful run)'
+        type: string
+        required: false
+        default: ''
+      resolve_head:
+        description: 'Resolve the build run for the checked-out commit instead of the latest main run'
+        type: boolean
+        required: false
+        default: false
+      ref:
+        description: 'Git ref to check out (empty = the caller ref)'
+        type: string
+        required: false
+        default: ''
+      artifact_name:
+        description: 'Name for the uploaded screenshots/log artifact'
+        type: string
+        required: false
+        default: ui-smoke
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Resolve the build run
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_IN: ${{ inputs.run_id }}
+          RESOLVE_HEAD: ${{ inputs.resolve_head }}
+        run: |
+          set -euo pipefail
+          if [ -n "$RUN_IN" ]; then
+            run="$RUN_IN"
+          elif [ "$RESOLVE_HEAD" = "true" ]; then
+            sha=$(git rev-parse HEAD)
+            run=$(gh api "repos/${{ github.repository }}/actions/workflows/build-windows.yml/runs?head_sha=$sha&status=success&per_page=1" \
+                  --jq '.workflow_runs[0].id // empty')
+            echo "build-windows.yml run for $sha: ${run:-none}"
+          else
+            run=$(gh api "repos/${{ github.repository }}/actions/workflows/build-windows.yml/runs?branch=main&status=success&per_page=1" \
+                  --jq '.workflow_runs[0].id // empty')
+          fi
+          [ -n "$run" ] || { echo "::error::no successful build-windows.yml run found"; exit 1; }
+          echo "using build run $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Download the exes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ steps.pick.outputs.run }}
+        run: |
+          set -euo pipefail
+          gh run download "$RUN" -R "${{ github.repository }}" -n AIO-Graphics-Test-windows-64bit -D dl64
+          gh run download "$RUN" -R "${{ github.repository }}" -n AIO-Graphics-Test-windows-32bit -D dl32
+          ls -l dl64 dl32
+          file dl64/*.exe dl32/*.exe
+
+      - name: Install wine, Xvfb, mesa
+        run: |
+          # Ubuntu 24.04 ships wine 9.0, new enough to present on a virtual X
+          # server; the WineHQ jammy build (11.0) fails to load kernel32 when it
+          # creates the prefix on this image. Wine 9.0 is a split build here: the
+          # 32-bit exe needs wine32:i386 from the i386 archive and the 32-bit
+          # mesa driver, or the 32-bit prefix cannot create a D3D11 device.
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -q
+          sudo apt-get install -y -q --install-recommends wine wine64 wine32:i386 \
+            xvfb imagemagick x11-utils libgl1-mesa-dri libglx-mesa0 \
+            libgl1-mesa-dri:i386 libglx-mesa0:i386
+          echo "--- wine packages"; dpkg -l | awk '/^ii +(wine|libwine)/{print $2, $3}'
+          w=$(command -v wine64 || command -v wine)
+          [ -n "$w" ] || { echo "::error::no wine binary found after install"; exit 1; }
+          echo "WINE_BIN=$w" >> "$GITHUB_ENV"
+          "$w" --version
+
+      - name: Run under Xvfb
+        run: |
+          set -uo pipefail
+          Xvfb :99 -screen 0 1280x800x24 >/tmp/xvfb.log 2>&1 &
+          sleep 3
+          if ! xdpyinfo -display :99 >/dev/null 2>&1; then
+            echo "::error::Xvfb did not come up"; cat /tmp/xvfb.log; exit 1
+          fi
+          chmod +x tools/ui-smoke/wine_smoke.sh
+          # Wine fixes the prefix architecture when the prefix is created, so
+          # each arch gets its own prefix and WINEARCH.
+          rc=0
+          echo "=== 64-bit smoke ==="
+          DISPLAY=:99 WINEARCH=win64 WINEPREFIX="$HOME/.wine-smoke-64" SMOKE_TIMEOUT=150 \
+            bash tools/ui-smoke/wine_smoke.sh "$PWD/dl64/AIO-Graphics-Test-CN-64bit.exe" ui-smoke-out/64bit || rc=1
+          echo "=== 32-bit smoke ==="
+          DISPLAY=:99 WINEARCH=win32 WINEPREFIX="$HOME/.wine-smoke-32" SMOKE_TIMEOUT=150 \
+            bash tools/ui-smoke/wine_smoke.sh "$PWD/dl32/AIO-Graphics-Test-CN-32bit.exe" ui-smoke-out/32bit || rc=1
+          exit $rc
+
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: ui-smoke-out/
+          if-no-files-found: warn

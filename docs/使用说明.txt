@@ -1,0 +1,27 @@
+AIO 图形测试中文版
+
+适用环境
+  Winlator 或其他 Android Wine 容器。容器自带的 vulkan-1.dll 即可运行，
+  不需要额外安装运行库或中文字体。
+
+使用方法
+  1. 解压 AIO图形测试中文版-v2.5.0.zip，把整个“AIO图形测试中文版”目录
+     放进容器。
+  2. 64 位容器运行 AIO-Graphics-Test-CN-64bit.exe；32 位容器运行
+     AIO-Graphics-Test-CN-32bit.exe。两个 exe 功能相同，按容器架构选择。
+  3. NPU 缩放器测试需要 64 位 exe，并保持 amd_fidelityfx_dx12.dll 与
+     exe 在同一目录。缩放器本体由容器侧的 Bannerlator / DroidDeck 提供，
+     这里的 DLL 只是占位文件；没有缩放器时会退回普通拉伸。
+  4. CursorTest.exe 用来检查鼠标光标、GDI 文字、渐变、AlphaBlend 和
+     StretchBlt 绘制，可单独运行，也可在主界面里打开“光标测试”。
+
+常用入口
+  AIO-Graphics-Test-CN-64bit.exe --cube d3d11
+  AIO-Graphics-Test-CN-64bit.exe --cube d3d11 --scene dolphin
+  AIO-Graphics-Test-CN-64bit.exe --sweep
+  AIO-Graphics-Test-CN-64bit.exe --classic
+  AIO-Graphics-Test-CN-64bit.exe --cursortest
+
+说明
+  整合包内的 4 个运行文件与 Release 页面单独下载的对应文件完全一致。
+  测试结果和逐帧数据默认写入容器的 AIO Results 目录。
