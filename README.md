@@ -10,7 +10,7 @@ GPU 信息查看和基准测试，不需要额外安装运行库。
 ## 下载
 
 到 [Releases](https://github.com/mihsian77/AIO-Graphics-Test-ZH/releases) 页面下载最新的整合包
-`AIO图形测试中文版-v2.5.0.zip`，解压后把整个 `AIO图形测试中文版` 目录放进容器即可。
+`AIO-Graphics-Test-CN-v2.5.0.zip`，解压后把整个 `AIO图形测试中文版` 目录放进容器即可。
 
 整合包包含：
 

@@ -5,7 +5,7 @@ AIO 图形测试中文版
   不需要额外安装运行库或中文字体。
 
 使用方法
-  1. 解压 AIO图形测试中文版-v2.5.0.zip，把整个“AIO图形测试中文版”目录
+  1. 解压 AIO-Graphics-Test-CN-v2.5.0.zip，把整个“AIO图形测试中文版”目录
      放进容器。
   2. 64 位容器运行 AIO-Graphics-Test-CN-64bit.exe；32 位容器运行
      AIO-Graphics-Test-CN-32bit.exe。两个 exe 功能相同，按容器架构选择。

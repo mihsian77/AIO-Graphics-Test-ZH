@@ -9,8 +9,10 @@ name: Release (publish the CI-built exes)
 # build to publish. The assets keep the names every v2 release used:
 # AIO-Graphics-Test-CN-32bit.exe and AIO-Graphics-Test-CN-64bit.exe, plus
 # CursorTest.exe since 2.3.1 and amd_fidelityfx_dx12.dll since 2.4.0 (64-bit only).
-# Since 2.5.0 the release also ships AIO图形测试中文版-<tag>.zip: the four runtime
-# files plus 使用说明.txt under one folder, as the primary download.
+# Since 2.5.0 the release also ships an AIO-Graphics-Test-CN-<tag>.zip bundle:
+# the four runtime files plus 使用说明.txt under one folder, as the primary
+# download. GitHub strips non-ASCII characters from release asset names, so the
+# asset uses the ASCII name while the folder inside the zip stays Chinese.
 
 on:
   workflow_dispatch:
@@ -127,7 +129,7 @@ jobs:
               "CursorTest.exe",
               "使用说明.txt",
           ]
-          zip_path = f"out/{folder}-{tag}.zip"
+          zip_path = f"out/AIO-Graphics-Test-CN-{tag}.zip"
           with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
               for name in files:
                   data = open(os.path.join("pkg", folder, name), "rb").read()
@@ -153,8 +155,18 @@ jobs:
       - name: Publish the release (marked Latest)
         run: |
           set -euo pipefail
-          bundle="out/AIO图形测试中文版-${TAG}.zip"
+          bundle="out/AIO-Graphics-Test-CN-${TAG}.zip"
           if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            # Drop any bundle asset left under an older/sanitized name (GitHub
+            # strips non-ASCII characters from release asset filenames).
+            gh api "repos/$REPO/releases/tags/$TAG" \
+              --jq '.assets[] | select(.name | endswith(".zip")) | "\(.id) \(.name)"' |
+            while read -r id name; do
+              [ -z "$id" ] && continue
+              [ "$name" = "AIO-Graphics-Test-CN-${TAG}.zip" ] && continue
+              echo "deleting stale bundle asset $name ($id)"
+              gh api -X DELETE "repos/$REPO/releases/assets/$id"
+            done
             # A re-run: replace the assets and refresh title, notes and the Latest flag.
             gh release upload "$TAG" -R "$REPO" \
               "$bundle" out/AIO-Graphics-Test-CN-32bit.exe out/AIO-Graphics-Test-CN-64bit.exe out/CursorTest.exe out/amd_fidelityfx_dx12.dll --clobber
@@ -173,15 +185,16 @@ jobs:
           set -euo pipefail
           gh release download "$TAG" -R "$REPO" -D check \
             -p 'AIO-Graphics-Test-*bit.exe' -p 'CursorTest.exe' -p 'amd_fidelityfx_dx12.dll' \
-            -p 'AIO图形测试中文版-*.zip'
+            -p 'AIO-Graphics-Test-CN-*.zip'
           (cd check && sha256sum AIO-Graphics-Test-CN-32bit.exe AIO-Graphics-Test-CN-64bit.exe CursorTest.exe amd_fidelityfx_dx12.dll) > published.txt
           diff sha256.txt published.txt || { echo "::error::published assets differ from build run $RUN"; exit 1; }
           python3 - <<'PY'
           import glob, hashlib, os, shutil, zipfile
           folder = "AIO图形测试中文版"
           tag = os.environ["TAG"]
-          zips = glob.glob(os.path.join("check", f"{folder}-*.zip"))
-          if zips != [os.path.join("check", f"{folder}-{tag}.zip")]:
+          zip_name = f"AIO-Graphics-Test-CN-{tag}.zip"
+          zips = glob.glob(os.path.join("check", "AIO-Graphics-Test-CN-*.zip"))
+          if zips != [os.path.join("check", zip_name)]:
               raise SystemExit(f"unexpected bundle files: {zips}")
           files = [
               "AIO-Graphics-Test-CN-64bit.exe",
@@ -218,6 +231,6 @@ jobs:
             cat published.txt
             echo '```'
             echo
-            echo "Bundle: \`AIO图形测试中文版-$TAG.zip\` (4 runtime files + 使用说明.txt, verified)"
+            echo "Bundle: \`AIO-Graphics-Test-CN-$TAG.zip\` (4 runtime files + 使用说明.txt, verified)"
           } >> "$GITHUB_STEP_SUMMARY"
           cat published.txt
