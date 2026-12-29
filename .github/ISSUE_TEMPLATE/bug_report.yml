@@ -1,0 +1,76 @@
+name: 问题反馈
+description: 报告中文版的崩溃、黑屏、显示异常或性能问题
+title: "[问题] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。提交前请先查看 README 的「已知限制」并搜索现有 issue，尽量附上启动日志、截图和复现命令。
+
+  - type: input
+    id: version
+    attributes:
+      label: 中文版版本与架构
+      placeholder: 例如 v2.5.1 / 64 位
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: 设备与图形环境
+      description: 手机型号、SoC/GPU、Android 版本、容器名称与版本、Wine/DXVK/VKD3D/驱动版本
+      placeholder: 例如 Samsung Galaxy A15 / Mali-G57 / PocketNT 0.2.6 / DXVK 2.6.1
+    validations:
+      required: true
+
+  - type: input
+    id: test_item
+    attributes:
+      label: 涉及的测试项或命令
+      placeholder: 例如 D3D11 旋转立方体，或 --cube dx11 --scene dolphin
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 ...
+        2. 选择 ...
+        3. 等待 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 黑屏、花屏、崩溃、画面不刷新或帧率异常等；截图可直接拖入文本框
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志与补充材料
+      description: 可附 AIO-Graphics-Test_startup.log、AIO Results/Benchmark 下的报告或 --sweep 输出
+      render: text
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 使用的版本是 Release 中最新的中文版构建
+          required: true
+        - label: 已查看 README 的「已知限制」，并搜索过现有 issue
+          required: true

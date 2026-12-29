@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 上游原版 Issue
+    url: https://github.com/The412Banner/AIO-Graphics-Test/issues
+    about: 如果问题与上游原版一致（不是中文版特有的界面或打包问题），可以直接在上游反馈。

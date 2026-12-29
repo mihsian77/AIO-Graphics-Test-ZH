@@ -1,0 +1,38 @@
+name: 功能建议
+description: 为中文版提出界面汉化、使用体验或测试功能方面的建议
+title: "[建议] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        欢迎提出建议。如果建议涉及图形测试本身，请说明它是否也适用于上游原版。
+
+  - type: textarea
+    id: background
+    attributes:
+      label: 需求背景
+      description: 遇到了什么问题，或希望改善哪段使用体验
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的改动
+      description: 请尽量写清界面位置、操作方式和预期效果
+    validations:
+      required: true
+
+  - type: input
+    id: scope
+    attributes:
+      label: 适用范围
+      placeholder: 例如仅中文版界面 / 与上游一致的测试功能 / 文档或打包
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 替代方案或补充说明
+      description: 可附截图、参考链接或已有做法
