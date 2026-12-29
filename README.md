@@ -120,6 +120,13 @@ Esc 关闭。计时运行会写入 `AIO Results\Benchmark\AIO-Graphics-Test_npu_
 - 真实闪存模式为了不把容器的 C: 盘写满，缓存清除文件封顶 2048 MB；设备 RAM 更大时读取数字可能偏高，写入数字始终准确
 - 32 位 exe 的 NPU 缩放器测试只能显示普通拉伸，完整功能需要 64 位 exe 和同目录 DLL
 
+## 外部验证与反馈
+
+以下为第三方公开记录，不是本仓的测试结论，仅作参考。
+
+- 正向反馈：[everettjf/PocketNT#362](https://github.com/everettjf/PocketNT/issues/362)（2026-12-28）报告在 Samsung Galaxy A15 4G（Helio G99 / Mali-G57 MC2，Android 17，PocketNT 0.2.6）上运行上游 AIO Graphics Test v2.5.1：OpenGL、Direct3D 10、Direct3D 11 旋转立方体均可运行，Direct3D 11 Instanced 512x 约 69 FPS，Compute Particles 约 48 FPS，其余场景约 40–70 FPS。该记录测的是上游原版，不是本仓中文构建。
+- 待定位反馈：[nanofuxion/hyperwin#9](https://github.com/nanofuxion/hyperwin/issues/9)（2026-12-25 起，open）中，Pixel 11 Pro XL 用户报告 AIO 黑屏或海豚画面不刷新，后续给出 36,072 FPS 的异常读数；讨论认为可能是新帧没有显示到屏幕上，原因尚未确认。本仓暂无同环境复现证据。
+
 ## 命令行
 
 参数与上游一致，例如：
